@@ -784,7 +784,10 @@ try{
  }
  await loadExpenseReviews();
   restoreReviewRange();
- renderOverview();
+  const linked=new URLSearchParams(location.search),linkedCoach=linked.get("coach"),linkedFrom=linked.get("from"),linkedTo=linked.get("to");
+  const validDate=v=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+"T00:00:00Z"))&&new Date(v+"T00:00:00Z").toISOString().slice(0,10)===v;
+  if(validDate(linkedFrom)&&validDate(linkedTo)&&linkedFrom<=linkedTo){$("from").value=linkedFrom;$("to").value=linkedTo;rangeManuallyChosen=true;saveRangePreference();}
+  if(linkedCoach&&coaches.some(p=>String(p.id)===linkedCoach)){coachScope="all";const allRadio=document.querySelector('input[name="coach-scope"][value="all"]');if(allRadio)allRadio.checked=true;showCoachDetails(linkedCoach);}else renderOverview();
 }catch(error){
  $("status").textContent="Auswertung konnte nicht geladen werden: "+error.message;
 }
