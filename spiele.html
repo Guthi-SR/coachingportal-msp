@@ -422,6 +422,27 @@ function venueLocationCompatible(source,candidate){
 function venueFacilityName(value){
  return String(value||"").replace(/\b(?:platz|spielfeld|spielfläche|rasenplatz|kunstrasenplatz)\s*(?:nr\.?\s*)?(?:\d{1,2}|[IVX]{1,4})(?=\s*(?:[,;/)-]|$))/gi,"").split(",")[0].toLocaleLowerCase("de-DE").normalize("NFKD").replace(/\p{M}/gu,"").replace(/[^\p{L}\p{N}]+/gu," ").trim();
 }
+// Public club/BFV venue name and address aliases. Only suggest existing confirmed entries.
+function knownVenueAliasScore(source,candidate,address=""){
+ const aliases=[{name:"fuhrmann arena",postcode:"97833",town:"frammersbach",road:/\borber\s+str(?:asse|\.)?/i}];
+ const normalized=venueFacilityName(source);
+ const sourcePostal=String(source||"").match(/\b\d{5}\b/g)||[];
+ const stored=[candidate,address].filter(Boolean).join(" ").toLocaleLowerCase("de-DE").replace(/ß/g,"ss");
+ for(const alias of aliases){
+  if(normalized!==alias.name||sourcePostal.some(zip=>zip!==alias.postcode))continue;
+  const sourceTown=venueTown(source);
+  if(sourceTown&&sourceTown!==alias.town)continue;
+  if(stored.includes(alias.town)&&stored.includes(alias.postcode)&&alias.road.test(stored))return 40;
+ }
+ return 0;
+}
+function savedAddressMatch(source,candidate,address=""){
+ const query=String(source||"").toLocaleLowerCase("de-DE").trim().replace(/ß/g,"ss");
+ if(query.length<6)return 0;
+ const normalize=x=>String(x||"").toLocaleLowerCase("de-DE").replace(/ß/g,"ss").replace(/\bstr\.(?=\s|,|$)/g,"strasse").replace(/[^\p{L}\p{N}]+/gu," ").trim();
+ const q=normalize(query),name=normalize(candidate),addr=normalize(address);
+ return q&&(q===name||q===addr)?30:0;
+}
 function facilityMatch(source,candidate,address=""){
  if(!venueLocationCompatible(source,candidate+" "+address))return 0;
  const a=venueFacilityName(source),b=venueFacilityName(candidate);
@@ -445,18 +466,21 @@ async function showSimilarVenues(g,query=""){
  if(venueGame!==g)return;
  const matches=(data||[]).filter(v=>String(v.venue_name||"").trim().toLocaleLowerCase("de-DE")!==String(g.venue||"").trim().toLocaleLowerCase("de-DE"))
   .map(v=>({...v,score:Math.max(
+    knownVenueAliasScore(query||g.venue,v.venue_name,v.verified_address),
+    savedAddressMatch(query||g.venue,v.venue_name,v.verified_address),
     facilityMatch(query||g.venue,v.venue_name,v.verified_address),
     venueSimilarity(query||g.venue,v.venue_name+" "+v.verified_address),
     venueSimilarity([g.venue,g.venue_route_address].filter(Boolean).join(" "),v.venue_name+" "+v.verified_address),
     venueSimilarity([g.venue,g.venue_route_address].filter(Boolean).join(" "),v.verified_address+" "+v.venue_name)
    )}))
   .filter(v=>v.score>=3).sort((a,b)=>b.score-a.score).slice(0,5);
+ box.replaceChildren();
  if(!matches.length)return;
  const heading=document.createElement("h3");heading.textContent="Ähnliche bestätigte Spielstätten";box.append(heading);
- const hint=document.createElement("p");hint.className="small";hint.textContent="Nur Vorschläge anhand ähnlicher Spielstättennamen und Adressen – keine automatische Zuordnung. Bitte vor Übernahme vergleichen.";box.append(hint);
+ const hint=document.createElement("p");hint.className="small";hint.textContent="Vorschläge anhand bekannter Namen, Platznummern und bestätigter Adressen – keine automatische Zuordnung. Bitte vor Übernahme vergleichen.";box.append(hint);
  for(const v of matches){
   const item=document.createElement("div");item.className="venue-candidate";
-  const label=document.createElement("strong");label.textContent=v.venue_name;item.append(label);
+  const label=document.createElement("strong");label.textContent=(v.score>=40?"Passende Sportanlage: ":"")+v.venue_name;item.append(label);
   const address=document.createElement("p");address.className="small";address.textContent="Bestätigte Adresse: "+v.verified_address;item.append(address);
   if(v.lat!=null&&v.lon!=null){
    const map=document.createElement("a");map.className="venue-map";
@@ -525,7 +549,6 @@ $("venue-check-search").addEventListener("click",async()=>{
 });
 async function confirmVenue(p){
  const g=venueGame;if(!g)return;
- if(!$("venue-check-consent").checked){$("venue-check-status").textContent="Bitte zuerst der Übertragung der Spielstättenangabe zustimmen.";return}
  if(!confirm("Bitte bestätigen, dass diese Adresse wirklich zur Spielstätte gehört:\n\n"+p.label+"\n\nDie bestätigte Adresse wird gespeichert und kann für weitere Spiele wiederverwendet werden."))return;
  $("venue-check-status").textContent="Spielstätte wird gespeichert …";
  try{
