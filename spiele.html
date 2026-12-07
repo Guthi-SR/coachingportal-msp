@@ -197,6 +197,26 @@ async function loadDispatchHistory(){
 }
 function person(people,id){return people.find(x=>x.id===id||x.name===id)}
 function fullName(p){return p?.name||[p?.first,p?.last].filter(Boolean).join(" ")||""}
+function eligibleGameStaff(people,expenseType){return people.filter(p=>p.id&&(expenseType==="pateneinsatz"?p.isPate===true:p.isCoach!==false)).sort((a,b)=>fullName(a).localeCompare(fullName(b),"de",{sensitivity:"base"}))}
+function fillGameStaff(select,expenseType,selectedId="",savedName="",allowHistorical=false){
+ const available=eligibleGameStaff(coaches,expenseType),id=String(selectedId||"");
+ select.replaceChildren(new Option(available.length?"Bitte auswählen":expenseType==="pateneinsatz"?"Keine Paten hinterlegt":"Keine aktiven Coaches hinterlegt",""));
+ for(const p of available)select.add(new Option(fullName(p),String(p.id)));
+ if(id&&allowHistorical&&!available.some(p=>String(p.id)===id)){
+  const old=new Option((savedName||fullName(person(coaches,id))||"Bisherige Zuordnung")+" (bisherig – nicht auswählbar)",id);
+  old.disabled=true;select.add(old);
+ }
+ select.value=Array.from(select.options).some(o=>o.value===id)?id:"";
+}
+function refreshEditStaff(keepHistorical=false){
+ if(!editingGame)return;
+ const type=$("ge-expense-type").value,select=$("ge-coach"),district=$("ge-observation-type").value==="bezirk";
+ const id=keepHistorical?editingGame.coach_id:select.value;
+ const originalType=editingGame.expense_type||"coaching_gruppe";
+ fillGameStaff(select,type,id,editingGame.coach_name,type===originalType&&String(id||"")===String(editingGame.coach_id||""));
+ select.disabled=district;
+ if(!district&&id&&!select.value)$("ge-planning").value="offen";
+}
 function refereeSendEmail(g){
  const ref=person(refs,g.referee_id);
  const master=String(ref?.mail||ref?.email||"").trim();
@@ -257,18 +277,17 @@ function editGame(g){
  editingGame=g;
  $("ge-key").value=g.game_key||"";
  for(const [key,id] of Object.entries(gameEditFields))$(id).value=g[key]??"";
- for(const [type,id,people] of [["referee","ge-referee",refs],["coach","ge-coach",coaches]]){
-  const select=$(id);select.replaceChildren(new Option("Keine Zuordnung",""));
-  for(const p of people)if(type!=="coach"||p.isCoach!==false||String(p.id)===String(g.coach_id))select.add(new Option(fullName(p),p.id));
-  select.value=g[type+"_id"]||"";
- }
+ const refSelect=$("ge-referee");refSelect.replaceChildren(new Option("Keine Zuordnung",""));
+ for(const p of refs)refSelect.add(new Option(fullName(p),p.id));
+ refSelect.value=g.referee_id||"";
  $("ge-planning").value=g.planning_status||"offen";
  $("ge-expense-type").value=g.expense_type||"coaching_gruppe";$("ge-observation-type").value=g.observation_type||"gruppe";$("ge-district-name").value=g.district_observer_name||"";$("ge-district-wrap").hidden=$("ge-observation-type").value!=="bezirk";
+ refreshEditStaff(true);
  $("game-edit-error").textContent="";
  $("game-edit-save").disabled=false;
  gameEditDialog.showModal();
 }
-$("ge-observation-type").addEventListener("change",()=>{$("ge-district-wrap").hidden=$("ge-observation-type").value!=="bezirk"});$("game-edit-cancel").addEventListener("click",()=>gameEditDialog.close());
+$("ge-observation-type").addEventListener("change",()=>{$("ge-district-wrap").hidden=$("ge-observation-type").value!=="bezirk";refreshEditStaff()});$("ge-expense-type").addEventListener("change",()=>refreshEditStaff());$("game-edit-cancel").addEventListener("click",()=>gameEditDialog.close());
 gameEditDialog.addEventListener("close",()=>{editingGame=null});
 $("game-edit-form").addEventListener("submit",async event=>{
  event.preventDefault();
@@ -305,6 +324,10 @@ $("game-edit-form").addEventListener("submit",async event=>{
  const expenseType=$("ge-expense-type").value;
  if(!["pateneinsatz","coaching_gruppe","coaching_ksa"].includes(expenseType)){$("game-edit-error").textContent="Bitte eine gültige Einsatzart auswählen.";return}
  if(expenseType!==(g.expense_type||"coaching_gruppe"))patch.expense_type=expenseType;
+ const nextStaff=$("ge-coach").value;
+ if(obsType!=="bezirk"&&nextStaff&&(expenseType!==(g.expense_type||"coaching_gruppe")||String(nextStaff)!==String(g.coach_id||""))&&!eligibleGameStaff(coaches,expenseType).some(p=>String(p.id)===nextStaff)){
+  $("game-edit-error").textContent="Bitte eine zur Einsatzart passende Person auswählen.";return;
+ }
  if(obsType==="bezirk")Object.assign(patch,{coach_id:null,coach_name:null,coach_first_name:null,coach_email:null,planned_one_way_km:null});const selectedPlanning=obsType==="bezirk"?"offen":$("ge-planning").value;
  const coachId=patch.coach_id!==undefined?patch.coach_id:g.coach_id;
  if(obsType!=="bezirk"&&selectedPlanning!=="offen"&&!coachId){$("game-edit-error").textContent="Für diesen Einteilungsstatus zuerst einen Coach auswählen.";return}
@@ -637,6 +660,7 @@ async function change(g,patch){
 }
 async function assignment(g,type,val){
  if(String(g[type+"_id"]||"")===String(val||""))return;
+ if(type==="coach"&&val&&!eligibleGameStaff(coaches,g.expense_type).some(p=>String(p.id)===String(val))){status.textContent="Bitte eine zur Einsatzart passende Person auswählen.";render();return;}
  const reason=protectedReason(g,(type==="coach"?"Coach":"Schiedsrichter")+" ändern");if(reason===null){render();return}
  const people=type==="referee"?refs:coaches;
  const p=person(people,val);
@@ -898,9 +922,8 @@ function mobileGameCard(g){
   const holder=mobileElement("div","mobile-detail-field"),label=document.createElement("label"),sel=document.createElement("select");
   const id="card-"+type+"-"+String(g.game_key).replace(/[^a-zA-Z0-9_-]/g,"-");
   label.htmlFor=id;label.textContent=isRef?"Schiedsrichter zuordnen":"Coach / Beobachter zuordnen";sel.id=id;
-  sel.add(new Option("Bitte auswählen",""));
-  for(const p of isRef?refs:coaches)if(isRef||p.isCoach!==false||String(p.id)===String(g.coach_id))sel.add(new Option(fullName(p),p.id));
-  sel.value=g[type+"_id"]||"";
+  if(isRef){sel.add(new Option("Bitte auswählen",""));for(const p of refs)sel.add(new Option(fullName(p),p.id));sel.value=g.referee_id||"";}
+  else{fillGameStaff(sel,g.expense_type,g.coach_id,g.coach_name,true);sel.disabled=g.observation_type==="bezirk";}
   sel.addEventListener("change",()=>assignment(g,type,sel.value));
   holder.append(label,sel);inner.append(holder);
  }
@@ -1047,9 +1070,8 @@ function render(){
   for(const type of ["referee","coach"]){
    const td=document.createElement("td"),select=document.createElement("select"),people=type==="referee"?refs:coaches;
    select.setAttribute("aria-label",(type==="referee"?"Schiedsrichter":"Coach")+" für "+g.game_key);
-   select.add(new Option("Bitte auswählen",""));
-   for(const p of people)if(type!=="coach"||p.isCoach!==false||String(p.id)===String(g.coach_id))select.add(new Option(fullName(p),p.id));
-   select.value=g[type+"_id"]||"";
+   if(type==="referee"){select.add(new Option("Bitte auswählen",""));for(const p of people)select.add(new Option(fullName(p),p.id));select.value=g.referee_id||"";}
+   else{fillGameStaff(select,g.expense_type,g.coach_id,g.coach_name,true);select.disabled=g.observation_type==="bezirk";}
    select.addEventListener("change",()=>assignment(g,type,select.value));td.append(select);row.append(td)
   }
   const doc=docs.find(d=>d.document_id===g.pdf_id||d.game_key===g.game_key);
@@ -1154,9 +1176,17 @@ function openMail(g,kind){
  $("mail").showModal()
 }
 $("venue-route-filter").addEventListener("change",()=>{renderRouteOverview();render()});
+function refreshCoachFilter(){
+ const select=$("coach-filter"),available=gameFilter==="paten"?eligibleGameStaff(coaches,"pateneinsatz"):[...coaches].sort((a,b)=>fullName(a).localeCompare(fullName(b),"de"));
+ select.replaceChildren(new Option(gameFilter==="paten"?"Alle Paten":"Alle Coaches / Beobachter",""));
+ for(const p of available)select.add(new Option(fullName(p),String(p.id)));
+ if(!available.some(p=>String(p.id)===coachFilter))coachFilter="";
+ select.value=coachFilter;
+}
 function selectGameFilter(filter){
  gameFilter=["all","future","without","missing","returned","paten"].includes(filter)?filter:"all";
  document.querySelectorAll("[data-game-filter]").forEach(b=>{const active=b.dataset.gameFilter===gameFilter;b.classList.toggle("active",active);b.setAttribute("aria-pressed",String(active))});
+ refreshCoachFilter();
 }
 document.querySelectorAll("[data-game-filter]").forEach(btn=>btn.addEventListener("click",()=>{selectGameFilter(btn.dataset.gameFilter);render()}));
 selectGameFilter(new URLSearchParams(location.search).get("filter"));
@@ -1210,14 +1240,14 @@ try{
   if(signatureError)console.warn("E-Mail-Signatur konnte nicht geladen werden:",signatureError.message);
   else emailSignature=signatureSettings.email_signature||"";
  }
- await loadRouteConsent();refs=await cloudPeople(userId,"referee");coaches=await cloudPeople(userId,"coach");
+ await loadRouteConsent();refs=await cloudPeople(userId,"referee");coaches=await cloudPeople(userId,"coach","all");
  const refFilter=$("referee-filter");for(const p of [...refs].sort((a,b)=>fullName(a).localeCompare(fullName(b),"de")))refFilter.add(new Option(fullName(p),p.id));
  const requestedReferee=new URLSearchParams(location.search).get("referee");
  if(requestedReferee&&refs.some(p=>String(p.id)===requestedReferee)){refereeFilter=requestedReferee;refFilter.value=requestedReferee;}
  if(requestedReferee&&refs.some(p=>String(p.id)===requestedReferee)){$("referee-return-wrap").hidden=false;$("referee-return-link").href="/schiedsrichter.html";}
- const coachSelect=$("coach-filter");for(const p of [...coaches].sort((a,b)=>fullName(a).localeCompare(fullName(b),"de")))coachSelect.add(new Option(fullName(p),p.id));
  const requestedCoach=new URLSearchParams(location.search).get("coach");
- if(requestedCoach&&coaches.some(p=>String(p.id)===requestedCoach)){coachFilter=requestedCoach;coachSelect.value=requestedCoach;}
+ if(requestedCoach&&coaches.some(p=>String(p.id)===requestedCoach))coachFilter=requestedCoach;
+ refreshCoachFilter();
  games=await syncGames(userId);docs=await syncObservations(userId);void loadDispatchHistory().then(()=>render()).catch(e=>console.warn("Versandhistorie:",e));await loadJsonGameKeys(profile?.role==="admin");await reconcileConfirmedVenues();await loadRouteAttempts();
  if(await associateUniqueObservations(userId,games,docs))games=await syncGames(userId);
  render();void startRouteReview()
