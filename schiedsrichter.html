@@ -87,7 +87,7 @@
 .ref-card .coach-card-title .referee-status.group-category{background:var(--group-light);color:var(--group-text);border-color:var(--group-color)}
 .ref-card .coach-card-title .referee-status.ewk{background:#fee2e2;color:#991b1b;border-color:#fca5a5}
 .ref-card.group-talent.ewk-candidate{border-inline-start-color:transparent;background-image:linear-gradient(#f9fbfd,#f9fbfd),linear-gradient(180deg,#1d4ed8,#6536a0 50%,#b91c1c);background-origin:padding-box,border-box;background-clip:padding-box,border-box}
-.ref-card .coach-card-title .referee-status.candidate{background:linear-gradient(110deg,#1d4ed8,#6536a0 50%,#b91c1c);color:#fff;border-color:transparent;white-space:normal}</style><p id="ref-category-hint" style="color:#536b80;font-size:14px"></p><p id="status">Zugriff wird geprüft …</p><div class="ref-sort"><label for="referee-sort">Alphabetisch sortieren nach:</label><select id="referee-sort" aria-label="Schiedsrichter sortieren"><option value="last">Nachname (A–Z)</option><option value="first">Vorname (A–Z)</option></select></div><label for="ref-search">Schiedsrichter suchen</label><input id="ref-search" type="search" placeholder="Name eingeben …" autocomplete="off" style="display:block;width:100%;box-sizing:border-box;padding:12px;font:inherit;border:1px solid #b9c8d7;border-radius:9px;margin:8px 0 14px"><label style="display:flex;align-items:center;gap:9px;margin:0 0 16px;cursor:pointer;font-weight:600"><input id="hide-inactive" type="checkbox" checked style="width:18px;height:18px;accent-color:#142b46"> Inaktive ausblenden</label><div id="newcomer-since-filter" hidden style="display:none;padding:14px;border:1px solid #bbdfc7;border-radius:10px;background:#f0fdf4;margin:0 0 16px"><strong>Schiedsrichter seit – Zeitraum</strong><div style="display:flex;flex-wrap:wrap;align-items:end;gap:12px;margin:10px 0"><label style="display:grid;gap:5px;font-weight:600">Von (Monat / Jahr)<input id="newcomer-since-from" type="month" style="font:inherit;padding:9px;border:1px solid #a6cbb2;border-radius:7px;min-height:44px;box-sizing:border-box"></label><label style="display:grid;gap:5px;font-weight:600">Bis (Monat / Jahr)<input id="newcomer-since-to" type="month" style="font:inherit;padding:9px;border:1px solid #a6cbb2;border-radius:7px;min-height:44px;box-sizing:border-box"></label><button id="newcomer-since-reset" type="button" style="font:inherit;padding:9px 14px;min-height:44px;border:1px solid #a6cbb2;border-radius:7px;color:#166534;background:white;cursor:pointer">Zeitraum zurücksetzen</button></div><p id="newcomer-since-info" role="status" style="font-size:13px;color:#365b42;margin:0">Berechnungsgrundlage: das Feld „Schiedsrichter seit“ in der Schiedsrichterverwaltung.</p></div><div id="rows" class="ref-cards"></div><p id="hint" hidden>Neue Schiedsrichter kannst du unter „Schiedsrichterverwaltung“ erfassen.</p></section></main></div></div><script type="module">
+.ref-card .coach-card-title .referee-status.candidate{background:linear-gradient(110deg,#1d4ed8,#6536a0 50%,#b91c1c);color:#fff;border-color:transparent;white-space:normal}</style><p id="ref-category-hint" style="color:#536b80;font-size:14px"></p><p id="status">Zugriff wird geprüft …</p><div class="ref-sort"><label for="referee-sort">Sortieren nach:</label><select id="referee-sort" aria-label="Schiedsrichter sortieren"><option value="last">Nachname (A–Z)</option><option value="first">Vorname (A–Z)</option><option value="since-desc" hidden disabled>Schiedsrichter seit (neueste zuerst)</option><option value="since-asc" hidden disabled>Schiedsrichter seit (älteste zuerst)</option></select></div><label for="ref-search">Schiedsrichter suchen</label><input id="ref-search" type="search" placeholder="Name eingeben …" autocomplete="off" style="display:block;width:100%;box-sizing:border-box;padding:12px;font:inherit;border:1px solid #b9c8d7;border-radius:9px;margin:8px 0 14px"><label style="display:flex;align-items:center;gap:9px;margin:0 0 16px;cursor:pointer;font-weight:600"><input id="hide-inactive" type="checkbox" checked style="width:18px;height:18px;accent-color:#142b46"> Inaktive ausblenden</label><div id="newcomer-since-filter" hidden style="display:none;padding:14px;border:1px solid #bbdfc7;border-radius:10px;background:#f0fdf4;margin:0 0 16px"><strong>Schiedsrichter seit – Zeitraum</strong><div style="display:flex;flex-wrap:wrap;align-items:end;gap:12px;margin:10px 0"><label style="display:grid;gap:5px;font-weight:600">Von (Monat / Jahr)<input id="newcomer-since-from" type="month" style="font:inherit;padding:9px;border:1px solid #a6cbb2;border-radius:7px;min-height:44px;box-sizing:border-box"></label><label style="display:grid;gap:5px;font-weight:600">Bis (Monat / Jahr)<input id="newcomer-since-to" type="month" style="font:inherit;padding:9px;border:1px solid #a6cbb2;border-radius:7px;min-height:44px;box-sizing:border-box"></label><button id="newcomer-since-reset" type="button" style="font:inherit;padding:9px 14px;min-height:44px;border:1px solid #a6cbb2;border-radius:7px;color:#166534;background:white;cursor:pointer">Zeitraum zurücksetzen</button></div><p id="newcomer-since-info" role="status" style="font-size:13px;color:#365b42;margin:0">Berechnungsgrundlage: das Feld „Schiedsrichter seit“ in der Schiedsrichterverwaltung.</p></div><div id="rows" class="ref-cards"></div><p id="hint" hidden>Neue Schiedsrichter kannst du unter „Schiedsrichterverwaltung“ erfassen.</p></section></main></div></div><script type="module">
 import {cloudPeople} from "/portal-people.js";
 import {refereeBirthDetails} from "/portal-birthdate.js";
 import {createClient} from "https://esm.sh/@supabase/supabase-js@2.57.4";
@@ -181,17 +181,31 @@ if(!user){
     }
     const sortSelect=$("referee-sort");
     const sortKey="msp-referee-sort-mode";
+    const newcomerSortKey="msp-newcomer-sort-mode";
+    const dateSortModes=["since-desc","since-asc"];
+    const syncSortOptions=()=>{
+      const novice=category==="newcomer";
+      for(const option of sortSelect.options){if(dateSortModes.includes(option.value)){option.hidden=!novice;option.disabled=!novice;}}
+      const nameMode=localStorage.getItem(sortKey)==="first"?"first":"last";
+      const saved=localStorage.getItem(newcomerSortKey);
+      sortSelect.value=novice&&["first","last",...dateSortModes].includes(saved)?saved:nameMode;
+    };
     const firstName=p=>String(p.first||p.name?.trim().split(/\s+/)[0]||"").trim();
     const lastName=p=>String(p.last||p.name?.trim().split(/\s+/).at(-1)||"").trim();
     const compareText=(a,b)=>a.localeCompare(b,"de",{sensitivity:"base"});
     const compare=(a,b)=>{
+      if(category==="newcomer"&&dateSortModes.includes(sortSelect.value)){
+        const x=normalizeSince(a.since),y=normalizeSince(b.since);
+        if(!x&&y)return 1;if(x&&!y)return -1;
+        if(x!==y)return (x<y?-1:1)*(sortSelect.value==="since-desc"?-1:1);
+      }
       const first=sortSelect.value==="first"?firstName:lastName;
       const second=sortSelect.value==="first"?lastName:firstName;
       return compareText(first(a),first(b))
         ||compareText(second(a),second(b))
         ||compareText(String(a.name||""),String(b.name||""));
     };
-    sortSelect.value=localStorage.getItem(sortKey)==="first"?"first":"last";
+    syncSortOptions();
     const render=async()=>{
       const version=++renderVersion;
       const rows=$("rows");rows.replaceChildren();
@@ -526,15 +540,15 @@ if(!user){
       $("status").textContent=filtered.length+" von "+group.length+" in dieser Gruppe angezeigt.";
       if(!filtered.length){const empty=document.createElement("p");empty.textContent=category==="talent"?"Keine Mitglieder sichtbar. Die Zuordnung erfolgt in der Schiedsrichterverwaltung.":"Keine Personen in dieser Ansicht sichtbar.";rows.append(empty)}
     };
-    for(const button of document.querySelectorAll("[data-ref-category]"))button.addEventListener("click",()=>{category=button.dataset.refCategory;render()});
+    for(const button of document.querySelectorAll("[data-ref-category]"))button.addEventListener("click",()=>{category=button.dataset.refCategory;syncSortOptions();render()});
     for(const id of ["newcomer-since-from","newcomer-since-to"])$(id).addEventListener("change",render);
     $("newcomer-since-reset").addEventListener("click",()=>{$("newcomer-since-from").value="";$("newcomer-since-to").value="";render()});
     $("ref-search").addEventListener("input",render);
     $("hide-inactive").addEventListener("change",render);
     sortSelect.addEventListener("change",()=>{
-      localStorage.setItem(sortKey,sortSelect.value);
+      if(category==="newcomer")localStorage.setItem(newcomerSortKey,sortSelect.value);
+      else{localStorage.setItem(sortKey,sortSelect.value);window.dispatchEvent(new CustomEvent("msp-referee-sort-change",{detail:{mode:sortSelect.value}}));}
       render();
-      window.dispatchEvent(new CustomEvent("msp-referee-sort-change",{detail:{mode:sortSelect.value}}));
     });
     $("status").textContent=refs.length?refs.length+" Schiedsrichter erfasst.":"Noch keine Schiedsrichter erfasst.";
     render();
