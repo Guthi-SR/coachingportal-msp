@@ -303,7 +303,7 @@ function renderExpenseReview(item,id){
  }
  if(!lines.length)el("p","Keine Einsätze im gewählten Zeitraum.",details,"hint");
  const actions=el("div",null,panel,"expense-actions"),msg=el("p","",panel,"hint");msg.setAttribute("role","status");
- const buttons=[["received","Speichern"],["checked","Als geprüft markieren"],["approved","Freigeben"],["paid","Als ausbezahlt markieren"]].map(([status,label])=>{const b=el("button",label,actions);b.type="button";return {status,b}});
+ const buttons=[["received",record?.status==="checked"?"Prüfung zurücksetzen":"Speichern"],["checked","Als geprüft markieren"],["approved","Freigeben"],["paid","Als ausbezahlt markieren"]].map(([status,label])=>{const b=el("button",label,actions);b.type="button";return {status,b}});
  function values(){
   const amount=parseReviewNumber(submitted.value),entries=Object.create(null);let invalid=Number.isNaN(amount),mismatch=false;
   for(const line of lines){
@@ -331,6 +331,8 @@ function renderExpenseReview(item,id){
  async function save(status){
   refresh();if(buttons.find(x=>x.status===status).b.disabled)return;
   const v=values();
+  const undoCheck=status==="received"&&record?.status==="checked";
+  if(undoCheck&&!confirm("Prüfung zurücksetzen? Die Abrechnung wird wieder als offen gespeichert. Die aktuell eingegebenen Beträge, Einzelpositionen und Bemerkungen bleiben erhalten."))return;
   if(status==="approved"&&(v.amount!==expected||v.mismatch)&&!confirm("Abrechnung trotz Abweichung freigeben? Soll: "+money(expected/100)+" · Eingereicht: "+money(v.amount/100)+" · Differenz: "+money((v.amount-expected)/100)+(v.mismatch?" · Einzelpositionen weichen ab.":"")+"\nDie Bemerkung wird gespeichert. Es wird keine Überweisung ausgelöst."))return;
   if(status==="paid"&&!confirm("Auszahlung als erfolgt markieren? Es wird keine Überweisung ausgelöst."))return;
   expenseBusy=true;refresh();msg.textContent="Wird gespeichert …";
@@ -341,7 +343,7 @@ function renderExpenseReview(item,id){
    expenseReviews.set(reviewKey(id,item.from,item.to),data);
    expenseBusy=false;
    renderOverview();
-   if(selectedCoachId===id&&effectiveRange().from===item.from&&effectiveRange().to===item.to){renderExpenseReview(item,id);el("p","Gespeichert.",panel,"hint")}
+   if(selectedCoachId===id&&effectiveRange().from===item.from&&effectiveRange().to===item.to){renderExpenseReview(item,id);el("p",undoCheck?"Prüfung zurückgesetzt. Abrechnung ist wieder offen.":"Gespeichert.",panel,"hint")}
   }catch(e){expenseBusy=false;msg.textContent="Speichern fehlgeschlagen: "+e.message;refresh()}
  }
  for(const f of [submitted,note,...lines.flatMap(x=>x.fields)])f.addEventListener("input",refresh);
