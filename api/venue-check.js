@@ -18,6 +18,10 @@ async function getJSON(url){
  if(!r.ok)throw Error("Kartendienst nicht erreichbar ("+r.status+").");
  return r.json();
 }
+// A numbered pitch is not a street address or house number.
+function facilityQuery(query){
+ return String(query||"").replace(/\b(?:platz|spielfeld|spielfläche|rasenplatz|kunstrasenplatz)\s*(?:nr\.?\s*)?(?:\d{1,2}|[IVX]{1,4})(?=\s*(?:[,;/)-]|$))/gi,"").replace(/\s*[,;/-]\s*(?=[,;/-]|$)/g,"").replace(/\s+,/g,",").replace(/^[\s,;/-]+|[\s,;/-]+$/g,"").replace(/\s{2,}/g," ").trim();
+}
 export default async function handler(req,res){
  res.setHeader("Cache-Control","private, no-store");
  if(req.method!=="POST")return json(res,405,{error:"Nur POST erlaubt."});
@@ -34,8 +38,10 @@ export default async function handler(req,res){
   if(!game)return json(res,404,{error:"Spiel nicht gefunden."});
   const search=query||game.venue_route_address||game.venue;
   if(!search)return json(res,422,{error:"Keine Spielstätte hinterlegt. Bitte zuerst eine genaue Adresse eingeben."});
-  // Parse exact house number and postcode from the requested address.
-  const parts=search.split(",").map(x=>x.trim()).filter(Boolean);
+  const parentSearch=facilityQuery(search);
+  const fallback=parentSearch&&parentSearch!==search?parentSearch:null;
+  // Preserve the strict house-number check for real street addresses.
+  const parts=(fallback||search).split(",").map(x=>x.trim()).filter(Boolean);
   const street=parts[0]||search;
   const streetNumber=street.match(/^(.*?\S)\s+(\d+[a-zA-Z]?(?:\s*[-/]\s*\d+[a-zA-Z]?)?)$/);
   const requestedHouse=(streetNumber?.[2]||"").replace(/\s+/g,"").toLocaleLowerCase("de-DE")||null;
@@ -61,12 +67,13 @@ export default async function handler(req,res){
    unique.set(String(p.lat)+","+String(p.lon),{label,lat:Number(p.lat),lon:Number(p.lon),type:String(p.type||""),category:String(p.category||p.class||""),address:a,provider:"OpenStreetMap / Nominatim",houseNumberMatched:!requestedHouse||house===requestedHouse});
   };
   raw.forEach(addNominatim);
+  if(!unique.size&&fallback){try{const result=await getJSON("https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=10&countrycodes=de&q="+encodeURIComponent(fallback));if(Array.isArray(result))result.forEach(p=>addNominatim({...p,display_name:p.display_name}))}catch(e){nominatimError=e}}
   // Free secondary lookup through Photon (Komoot), based on OpenStreetMap data.
   // Only use it when Nominatim did not return an exact enough result.
   let photonError=null;
   if(!unique.size){
    try{
-    const photonUrl="https://photon.komoot.io/api/?limit=10&lang=de&q="+encodeURIComponent(search);
+    const photonUrl="https://photon.komoot.io/api/?limit=10&lang=de&q="+encodeURIComponent(fallback||search);
     const photon=await getJSON(photonUrl);
     for(const feature of (photon?.features||[])){
      const p=feature.properties||{},coords=feature.geometry?.coordinates||[];
@@ -88,6 +95,6 @@ export default async function handler(req,res){
     :"Keine eindeutige Adresse gefunden. Bitte Straße, Hausnummer, PLZ und Ort ergänzen.";
    return json(res,200,{resolved:false,query:search,candidates:[],message,providersTried:["OpenStreetMap / Nominatim","Photon / OpenStreetMap"],providerErrors:[nominatimError?.message,photonError?.message].filter(Boolean)});
   }
-  return json(res,200,{resolved:true,query:search,gameKey,candidates,providersTried:["OpenStreetMap / Nominatim",...(candidates.some(x=>x.provider==="Photon / OpenStreetMap")?["Photon / OpenStreetMap"]:[])]});
+  return json(res,200,{resolved:true,query:search,gameKey,candidates,...(fallback?{message:"Auch nach der gesamten Sportanlage („"+fallback+"“) gesucht. Bitte den Treffer auf der Karte kontrollieren."}:{}),providersTried:["OpenStreetMap / Nominatim",...(candidates.some(x=>x.provider==="Photon / OpenStreetMap")?["Photon / OpenStreetMap"]:[])]});
  }catch(e){return json(res,503,{error:String(e?.message||"Spielstättenprüfung fehlgeschlagen.").slice(0,300)});}
 }
