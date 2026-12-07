@@ -113,7 +113,7 @@ td,th{padding:13px;border-bottom:1px solid #e4e8ee;text-align:left}tr:last-child
 <label for="to">Datum bis<input id="to" type="date"></label>
 <label class="sort-field" for="overview-sort">Sortieren nach<select id="overview-sort"><option value="games">Spiele gesamt (höchste zuerst)</option><option value="first">Vorname (A–Z)</option><option value="last">Nachname (A–Z)</option><option value="status">Abrechnungsstatus (offene zuerst)</option><option value="status-reverse">Abrechnungsstatus (erledigte zuerst)</option></select></label>
 </form>
-<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:12px 0"><label for="saved-review-range" style="flex:1;min-width:220px">Gespeicherte Abrechnungszeiträume<select id="saved-review-range" disabled style="display:block;width:100%;margin-top:5px"><option value="">Zeitraum auswählen …</option></select></label><button type="button" class="secondary" id="current-season-range">Laufende Saison bis heute</button></div><p class="hint" id="review-range-hint">Der gewählte Zeitraum bleibt beim nächsten Öffnen erhalten. Gespeicherte Prüfungen gehören zum exakten Abrechnungszeitraum. Testspiele werden nicht mitgezählt.</p>
+<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:12px 0"><label for="saved-review-range" style="flex:1;min-width:220px">Gespeicherte Abrechnungszeiträume<select id="saved-review-range" disabled style="display:block;width:100%;margin-top:5px"><option value="">Zeitraum auswählen …</option></select></label><button type="button" class="secondary" id="current-season-range">Laufende Saison bis heute</button></div><p class="hint" id="review-range-hint">Der gewählte Zeitraum bleibt beim nächsten Öffnen erhalten. Gespeicherte Prüfungen werden über die enthaltenen Spiele zugeordnet. Testspiele werden nicht mitgezählt.</p>
 <p id="status" role="status" aria-live="polite">Auswertung wird geladen …</p>
 </div>
 <div class="box" id="overview-box">
@@ -183,7 +183,7 @@ function compareNames(a,b){
 function compareCoachCounts(a,b){return b.totalGames-a.totalGames||compareNames(a.person,b.person);}
 function compareCoachFirst(a,b){return firstName(a.person).localeCompare(firstName(b.person),"de",{sensitivity:"base"})||compareNames(a.person,b.person);}
 function expenseStatusRank(item,record){
- if(!record)return 0;
+ if(!record){const x=reviewCoverage(item.person.id,item);return x.total&&x.paid===x.total?5:x.total&&x.approved===x.total?4:x.total&&x.checked===x.total?3:x.covered?1:0;}
  const [label,kind]=reviewState(item,record);
  if(kind==="bad")return 1;
  if(record.status==="received")return 2;
@@ -197,7 +197,7 @@ function sortOverviewRows(rows,mode,from,to){
  if(mode==="last")return rows.sort((a,b)=>compareNames(a.person,b.person));
  if(mode==="status"||mode==="status-reverse"){
   const dir=mode==="status"?1:-1;
-  const ranks=new Map(rows.map(row=>[row,expenseLoadError?0:expenseStatusRank(row,reviewRecord(row.person.id,from,to))]));
+  const ranks=new Map(rows.map(row=>[row,expenseLoadError?0:expenseStatusRank(row,reviewRecord(row.person.id,from,to,row))]));
   return rows.sort((a,b)=>dir*(ranks.get(a)-ranks.get(b))||compareNames(a.person,b.person));
  }
  return rows.sort(compareCoachCounts);
@@ -265,7 +265,51 @@ function summarize(p,from,to){
   plannedMissing:planned.filter(g=>distance(g.kilometers_text)===null).length};
 }
 function reviewKey(id,from,to){return JSON.stringify([String(id),from,to])}
-function reviewRecord(id,from,to){return expenseReviews.get(reviewKey(id,from,to))}
+function reviewEntries(record){
+ try{const rows=typeof record.source_snapshot==="string"?JSON.parse(record.source_snapshot):record.source_snapshot;return Array.isArray(rows)?rows.filter(row=>Array.isArray(row)&&row[0]!=null):[]}catch{return []}
+}
+function reviewRecordsFor(id){return [...expenseReviews.values()].filter(r=>String(r.coach_id)===String(id)).sort((a,b)=>String(b.updated_at||"").localeCompare(String(a.updated_at||"")))}
+function sameReviewGames(record,item){
+ const old=reviewEntries(record).map(r=>String(r[0])).sort(),current=item.games.map(g=>String(g.game_key)).sort();
+ return old.length>0&&old.length===current.length&&old.every((key,i)=>key===current[i]);
+}
+function reviewRecord(id,from,to,item){
+ const exact=expenseReviews.get(reviewKey(id,from,to));
+ if(!item)return exact;
+ if(!item.games.length)return exact&&reviewEntries(exact).length===0?exact:undefined;
+ return reviewRecordsFor(id).find(r=>sameReviewGames(r,item));
+}
+function reviewHistory(id,item){
+ const keys=new Set(item.games.map(g=>String(g.game_key)));
+ return reviewRecordsFor(id).filter(r=>reviewEntries(r).some(row=>keys.has(String(row[0])))||(r.period_from===item.from&&r.period_to===item.to));
+}
+function gameReview(id,game){
+ const key=String(game.game_key),m=gameCompensation(game);
+ for(const record of reviewRecordsFor(id)){
+  const old=reviewEntries(record).find(row=>String(row[0])===key);
+  if(!old)continue;
+  const unchanged=JSON.stringify(old)===JSON.stringify([key,m.km,m.mileage,m.fee,game.match_date]);
+  const labels={received:"Eingegangen",checked:"Geprüft",approved:"Freigegeben",paid:"Ausbezahlt"};
+  return {record,saved:record.line_items?.[key]||{},unchanged,label:unchanged?(labels[record.status]||"Erfasst"):"Sollwerte geändert – erneut prüfen",kind:unchanged?(record.status==="approved"?"ok":record.status==="paid"||record.status==="checked"?"done":""):"bad"};
+ }
+ return null;
+}
+function reviewCoverage(id,item){
+ const covered=item.games.map(g=>gameReview(id,g));
+ const checked=covered.filter(x=>x?.unchanged&&["checked","approved","paid"].includes(x.record.status)).length;
+ const approved=covered.filter(x=>x?.unchanged&&["approved","paid"].includes(x.record.status)).length;
+ const paid=covered.filter(x=>x?.unchanged&&x.record.status==="paid").length;
+ return {covered:covered.filter(Boolean).length,checked,approved,paid,total:item.games.length};
+}
+function overviewReviewState(id,item,record){
+ if(record)return reviewState(item,record);
+ const x=reviewCoverage(id,item);
+ if(!x.covered)return ["Noch nicht eingegangen",""];
+ if(x.total&&x.paid===x.total)return ["Alle Spiele ausbezahlt","done"];
+ if(x.total&&x.approved===x.total)return ["Alle Spiele freigegeben","ok"];
+ if(x.total&&x.checked===x.total)return ["Alle Spiele geprüft","done"];
+ return [x.checked+" von "+x.total+" Spielen geprüft · "+(x.total-x.checked)+" offen","bad"];
+}
  function savedReviewRanges(){
   const ranges=new Map();
   for(const record of expenseReviews.values()){
@@ -280,14 +324,14 @@ function reviewRecord(id,from,to){return expenseReviews.get(reviewKey(id,from,to
   select.replaceChildren(new Option("Zeitraum auswählen …",""));
   for(const r of ranges)select.add(new Option(dateDE(r.from)+" – "+dateDE(r.to)+" ("+r.count+" Prüfungen)",r.key));
   const current=ranges.find(r=>r.key===key);select.value=current?key:"";select.disabled=!!expenseLoadError||!ranges.length;
-  $("review-range-hint").textContent=expenseLoadError?"Gespeicherte Prüfungen konnten nicht geladen werden: "+expenseLoadError:current?current.count+" gespeicherte Abrechnungsprüfungen in diesem Zeitraum. Die Zeitraumwahl bleibt gespeichert.":ranges.length?"Für diesen exakten Zeitraum gibt es keine gespeicherten Prüfungen. Wähle oben einen gespeicherten Abrechnungszeitraum aus, um bisherige Eingaben zu sehen.":"Noch keine gespeicherten Prüfungen. Der gewählte Zeitraum bleibt beim nächsten Öffnen erhalten.";
+  $("review-range-hint").textContent=expenseLoadError?"Gespeicherte Prüfungen konnten nicht geladen werden: "+expenseLoadError:current?current.count+" gespeicherte Abrechnungsprüfungen in diesem Zeitraum. Die Zeitraumwahl bleibt gespeichert.":ranges.length?"Abrechnungen und Prüfstatus werden anhand der enthaltenen Spiele angezeigt, unabhängig vom gewählten Filterdatum. Ursprüngliche Abrechnungszeiträume bleiben auswählbar.":"Noch keine gespeicherten Prüfungen. Der gewählte Zeitraum bleibt beim nächsten Öffnen erhalten.";
  }
  function restoreReviewRange(){
   if(rangeManuallyChosen){saveRangePreference();return;}
   let saved=null;try{saved=JSON.parse(localStorage.getItem(rangeStorageKey())||"null");}catch{}
   const valid=saved&&/^\d{4}-\d{2}-\d{2}$/.test(saved.from)&&/^\d{4}-\d{2}-\d{2}$/.test(saved.to)&&saved.from<=saved.to;
-  const latest=savedReviewRanges().find(r=>r.from>=defaultFrom&&r.to<=today);
-  const choice=valid?saved:latest;
+  
+  const choice=valid?saved:null;
   if(choice){$("from").value=choice.from;$("to").value=choice.to;}
   if(!expenseLoadError)saveRangePreference();
  }
@@ -333,35 +377,50 @@ function renderExpenseReview(item,id){
  const el=(tag,value,parent,cls)=>{const x=document.createElement(tag);if(value!=null)x.textContent=value;if(cls)x.className=cls;if(parent)parent.append(x);return x};
  el("h3","Abrechnungskontrolle",panel);
  if(expenseLoadError||!expenseOwner){el("p","Abrechnungskontrolle nicht verfügbar: "+(expenseLoadError||"Kein Administratorzugriff"),panel);return}
- const record=reviewRecord(id,item.from,item.to),totals=compensationTotals(item).period,expected=reviewCents(totals.total),snapshot=reviewSnapshot(item);
+ const record=reviewRecord(id,item.from,item.to,item),totals=compensationTotals(item).period,expected=reviewCents(totals.total),snapshot=reviewSnapshot(item);
  const stale=!!record&&record.source_snapshot!==snapshot,locked=!!record&&record.status==="paid";
+ const history=reviewHistory(id,item),mixed=!record&&history.length>0;
+ if(record&&(record.period_from!==item.from||record.period_to!==item.to))el("p","Gespeicherte Abrechnung für dieselben Spiele – ursprünglicher Zeitraum: "+dateDE(record.period_from)+" bis "+dateDE(record.period_to)+". Der Anzeigefilter ändert den Prüfstatus nicht.",panel,"hint");
+ if(mixed){
+  const x=reviewCoverage(id,item);
+  el("p",x.checked+" von "+x.total+" sichtbaren Spielen geprüft. Die ursprünglichen Abrechnungen sind weiterhin gespeichert. Neue oder geänderte Spiele müssen separat geprüft werden.",panel,"hint");
+  for(const old of history){
+   const section=el("div",null,panel,"expense-line");
+   el("strong","Gespeicherte Abrechnung: "+dateDE(old.period_from)+" – "+dateDE(old.period_to),section);
+   el("p",({received:"Eingegangen",checked:"Geprüft",approved:"Freigegeben",paid:"Ausbezahlt"}[old.status]||old.status)+" · Eingereicht: "+money(Number(old.submitted_cents)/100)+" · "+reviewEntries(old).length+" Spiele",section,"hint");
+   if(old.note)el("p","Bemerkung: "+old.note,section);
+   if(old.period_from!==item.from||old.period_to!==item.to){const button=el("button","Ursprünglichen Zeitraum öffnen",section,"secondary");button.type="button";button.addEventListener("click",()=>chooseReviewRange(old.period_from,old.period_to));}
+  }
+  el("p","Die Gesamtbeträge der ursprünglichen Abrechnungen werden nicht auf einen anderen Spielumfang übertragen. Für zusätzliche Spiele einen separaten Zeitraum wählen, um doppelte Abrechnungen zu vermeiden.",panel,"hint");
+ }
  const grid=el("div",null,panel,"expense-grid");
  const fmt=c=>c==null?"":(Number(c)/100).toFixed(2).replace(".",",");
  const field=(parent,title,value,editable=true)=>{
   const label=el("label",title,parent),input=el("input",null,label);input.type="text";input.inputMode="decimal";input.placeholder="0,00";input.value=value??"";input.readOnly=!editable;return input;
  };
  field(grid,"Sollbetrag (Portal)",fmt(expected),false);
- const submitted=field(grid,"Eingereichter Gesamtbetrag (€)",fmt(record?.submitted_cents),!locked);
+ const submitted=field(grid,"Eingereichter Gesamtbetrag (€)",fmt(record?.submitted_cents),!locked&&!mixed);
  const diff=field(grid,"Differenz (Eingereicht − Soll)","",false);
- const state=stateBadge(...reviewState(item,record));panel.append(state);
+ const state=stateBadge(...overviewReviewState(id,item,record));panel.append(state);
  if(stale)el("p","Die Sollwerte haben sich seit der letzten Speicherung geändert. Bitte erneut prüfen. Bei bereits erfolgter Auszahlung ist eine gesonderte Klärung erforderlich.",panel,"hint");
  if(totals.missing)el("p","Fehlende Kilometer: Der Sollbetrag ist unvollständig. Freigabe erst nach Ergänzung möglich.",panel,"hint");
- const noteLabel=el("label","Bemerkung",panel),note=el("textarea",null,noteLabel);note.rows=2;note.maxLength=4000;note.value=record?.note||"";note.readOnly=locked;
+ const noteLabel=el("label","Bemerkung",panel),note=el("textarea",null,noteLabel);note.rows=2;note.maxLength=4000;note.value=record?.note||"";note.readOnly=locked||mixed;
  const deviationHint=el("p","",panel,"hint");
  const details=el("details",null,panel);el("summary","Einzelpositionen prüfen (optional)",details);
  el("p","Nur bei Bedarf die gemeldeten Werte eingeben. Leere Felder werden nicht bewertet.",details,"hint");
  const lines=[];
  for(const game of item.games){
-  const m=gameCompensation(game),key=String(game.game_key),saved=record?.line_items?.[key]||{};
+  const m=gameCompensation(game),key=String(game.game_key),previous=gameReview(id,game),saved=record?record.line_items?.[key]||{}:previous?.saved||{};
   const line=el("div",null,details,"expense-line");
-  el("strong",[dateDE(game.match_date),[game.home,game.away].filter(Boolean).join(" – ")].filter(Boolean).join(" · "),line);
+  el("strong",[dateDE(game.match_date),[game.home,game.away].filter(Boolean).join(" – ")].filter(Boolean).join(" · "),line);line.append(stateBadge(previous?.label||"Noch nicht geprüft",previous?.kind||""));
   el("p","Soll: "+(m.km==null?"km fehlen":labelKm(m.km))+" · Fahrtkosten "+(m.mileage==null?"offen":money(m.mileage))+" · Spesen "+money(m.fee),line,"hint");
   const g=el("div",null,line,"expense-grid");
-  const fields=[field(g,"Gemeldete Kilometer",fmt(saved.km100),!locked),field(g,"Gemeldete Fahrtkosten (€)",fmt(saved.mileage_cents),!locked),field(g,"Gemeldete Spesen (€)",fmt(saved.fee_cents),!locked)];
+  const fields=[field(g,"Gemeldete Kilometer",fmt(saved.km100),!locked&&!mixed),field(g,"Gemeldete Fahrtkosten (€)",fmt(saved.mileage_cents),!locked&&!mixed),field(g,"Gemeldete Spesen (€)",fmt(saved.fee_cents),!locked&&!mixed)];
   const compare=el("p","",line,"hint");
   lines.push({key,fields,compare,expected:[m.km==null?null:reviewCents(m.km),m.mileage==null?null:reviewCents(m.mileage),reviewCents(m.fee)]});
  }
  if(!lines.length)el("p","Keine Einsätze im gewählten Zeitraum.",details,"hint");
+  if(mixed){details.open=true;return;}
  const actions=el("div",null,panel,"expense-actions"),msg=el("p","",panel,"hint");msg.setAttribute("role","status");
  const buttons=[["received",record?.status==="checked"?"Prüfung zurücksetzen":"Speichern"],["checked","Als geprüft markieren"],["approved","Freigeben"],["paid","Als ausbezahlt markieren"]].map(([status,label])=>{const b=el("button",label,actions);b.type="button";return {status,b}});
  function values(){
@@ -401,10 +460,10 @@ function renderExpenseReview(item,id){
   if(status==="paid"&&!confirm("Auszahlung als erfolgt markieren? Es wird keine Überweisung ausgelöst."))return;
   expenseBusy=true;refresh();msg.textContent="Wird gespeichert …";
   try{
-   const payload={owner_id:expenseOwner,coach_id:String(id),period_from:item.from,period_to:item.to,submitted_cents:v.amount,expected_cents:expected,source_snapshot:snapshot,line_items:v.entries,note:note.value,status,updated_at:new Date().toISOString()};
+   const payload={owner_id:expenseOwner,coach_id:String(id),period_from:record?.period_from||item.from,period_to:record?.period_to||item.to,submitted_cents:v.amount,expected_cents:expected,source_snapshot:snapshot,line_items:v.entries,note:note.value,status,updated_at:new Date().toISOString()};
    const {data,error}=await sb.from("portal_expense_reviews").upsert(payload,{onConflict:"owner_id,coach_id,period_from,period_to"}).select().single();
    if(error)throw error;
-   expenseReviews.set(reviewKey(id,item.from,item.to),data);
+   expenseReviews.set(reviewKey(id,data.period_from,data.period_to),data);
     saveRangePreference();
    expenseBusy=false;
    renderOverview();
@@ -444,6 +503,7 @@ function showCoachDetails(id){
   const tr=document.createElement("tr"),m=gameCompensation(game);
   const vals=[dateDE(game.match_date),[game.home,game.away].filter(Boolean).join(" – ")||"Coaching",expenseLabel(m.type),m.km===null?(game.kilometers_text||"Fehlt"):labelKm(m.km),m.mileage===null?"Fehlt":m.mileage.toLocaleString("de-DE",{style:"currency",currency:"EUR"}),m.fee.toLocaleString("de-DE",{style:"currency",currency:"EUR"}),m.total===null?"Unvollständig":m.total.toLocaleString("de-DE",{style:"currency",currency:"EUR"})];
   for(const val of vals){const td=document.createElement("td");td.textContent=val;tr.append(td)}
+  const checkedGame=gameReview(id,game);tr.children[1].append(document.createElement("br"),stateBadge(checkedGame?.label||"Noch nicht geprüft",checkedGame?.kind||""));
   tbody.append(tr);
  }
  if(!current.games.length){
@@ -539,7 +599,7 @@ function renderOverview(){
   btn.setAttribute("aria-expanded",String(opened));
   btn.setAttribute("aria-controls","details-result");
   btn.addEventListener("click",()=>showCoachDetails(String(coach.id)));
-  action.append(btn);const badge=expenseLoadError?stateBadge("Kontrolle nicht verfügbar","bad"):stateBadge(...reviewState(result,reviewRecord(coach.id,from,to)));action.append(document.createElement("br"),badge);tr.append(name,totalCount,count,planned,unconfirmedCount,km,plannedKm,totalKmCell,...moneyCells,action);tbody.append(tr);
+  action.append(btn);const badge=expenseLoadError?stateBadge("Kontrolle nicht verfügbar","bad"):stateBadge(...overviewReviewState(coach.id,result,reviewRecord(coach.id,from,to,result)));action.append(document.createElement("br"),badge);tr.append(name,totalCount,count,planned,unconfirmedCount,km,plannedKm,totalKmCell,...moneyCells,action);tbody.append(tr);
  }
  if(!ordered.length){
   const row=document.createElement("tr"),cell=document.createElement("td");cell.colSpan=15;cell.textContent=coachScope==="played"?"Keine Coaches mit Spielen im gewählten Zeitraum.":"Noch keine Coaches angelegt.";row.append(cell);tbody.append(row);
