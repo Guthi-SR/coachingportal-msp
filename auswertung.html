@@ -250,6 +250,8 @@ function reviewState(item,record){
  if(record.source_snapshot!==reviewSnapshot(item))return ["Sollwerte geändert – erneut prüfen","bad"];
  if(totals.missing)return ["Kilometer fehlen – Prüfung offen","bad"];
  if(Number(record.submitted_cents)!==reviewCents(totals.total))return ["Abweichung "+money((Number(record.submitted_cents)-reviewCents(totals.total))/100),"bad"];
+ const lineMismatch=item.games.some(g=>{const m=gameCompensation(g),o=record.line_items?.[String(g.game_key)];return o&&[[o.km100,m.km],[o.mileage_cents,m.mileage],[o.fee_cents,m.fee]].some(([v,e])=>v!=null&&(e==null||Number(v)!==reviewCents(e)))});
+ if(lineMismatch)return ["Einzelpositionen weichen ab","bad"];
  const labels={checked:"Geprüft",approved:"Freigegeben",paid:"Ausbezahlt"};
  return record.status==="received"?["Betrag stimmt überein","ok"]:[labels[record.status]||"Eingegangen","done"];
 }
@@ -316,7 +318,7 @@ function renderExpenseReview(item,id){
  function refresh(){
   const v=values(),match=v.amount!==null&&!v.invalid&&v.amount===expected&&!totals.missing&&!v.mismatch;
   diff.value=v.amount===null||v.invalid?"":fmt(v.amount-expected);
-  const same=record&&!stale&&v.amount===Number(record.submitted_cents)&&note.value===record.note&&JSON.stringify(v.entries)===JSON.stringify(Object.fromEntries(Object.entries(record.line_items||{}).map(([k,o])=>[k,{km100:o.km100,mileage_cents:o.mileage_cents,fee_cents:o.fee_cents}])));
+  const same=record&&!stale&&v.amount===Number(record.submitted_cents)&&note.value===record.note&&Object.keys(v.entries).length===Object.keys(record.line_items||{}).length&&Object.entries(v.entries).every(([k,o])=>["km100","mileage_cents","fee_cents"].every(key=>o[key]===record.line_items?.[k]?.[key]));
   const stage=same?record.status:"received";
   let display=locked?reviewState(item,record):v.amount===null?["Noch nicht eingegangen",""]:v.invalid?["Ungültige Eingabe","bad"]:totals.missing?["Soll unvollständig","bad"]:v.amount!==expected?["Abweichung "+money((v.amount-expected)/100),"bad"]:v.mismatch?["Einzelpositionen weichen ab","bad"]:same&&stage!=="received"?reviewState(item,record):["Betrag stimmt überein","ok"];
   state.textContent=display[0];state.className="expense-state "+display[1];
