@@ -36,6 +36,7 @@ td,th{padding:13px;border-bottom:1px solid #e4e8ee;text-align:left}tr:last-child
 .overview-heading h3{margin:0}
 #range-label{color:#5e7488;font-size:14px}
 #sort-direction{white-space:nowrap}
+#overview .status-sort-button{font-size:12px;padding:4px 8px;min-height:30px;margin-top:5px;white-space:nowrap}
 .tablebox{max-width:100%}
 #overview{width:100%;min-width:540px}
 #details-result{scroll-margin-top:18px}
@@ -110,7 +111,7 @@ td,th{padding:13px;border-bottom:1px solid #e4e8ee;text-align:left}tr:last-child
 <form id="search-form" class="filters">
 <label for="from">Datum von<input id="from" type="date"></label>
 <label for="to">Datum bis<input id="to" type="date"></label>
-<span class="hint" style="align-self:center">Automatisch sortiert: Spiele gesamt (höchste zuerst), bei Gleichstand nach Nachname.</span>
+<label class="sort-field" for="overview-sort">Sortieren nach<select id="overview-sort"><option value="games">Spiele gesamt (höchste zuerst)</option><option value="first">Vorname (A–Z)</option><option value="last">Nachname (A–Z)</option><option value="status">Abrechnungsstatus (offene zuerst)</option><option value="status-reverse">Abrechnungsstatus (erledigte zuerst)</option></select></label>
 </form>
 <p class="hint">Standardzeitraum: 01.07. der laufenden Saison bis heute. Testspiele werden nicht mitgezählt.</p>
 <p id="status" role="status" aria-live="polite">Auswertung wird geladen …</p>
@@ -132,10 +133,10 @@ td,th{padding:13px;border-bottom:1px solid #e4e8ee;text-align:left}tr:last-child
   <span id="coach-export-status" role="status" aria-live="polite"></span>
  </div>
 </div>
-<p class="hint">Nach Spiele gesamt absteigend sortiert. Eurobeträge für zukünftige Spiele sind Planwerte. * Fehlende Kilometer machen die Summe unvollständig.</p>
+<p class="hint">Die Spalte Einzelaufstellung lässt sich per Klick auf „Status sortieren“ umsortieren. Eurobeträge für zukünftige Spiele sind Planwerte. * Fehlende Kilometer machen die Summe unvollständig.</p>
 <div class="tablebox">
 <table id="overview" aria-label="Alle Coaches mit Spielen im Zeitraum, geplanten Spielen und Kilometern">
-<thead><tr><th>Coach / Beobachter</th><th>Spiele gesamt</th><th>Spiele im Zeitraum</th><th>Spiele in Zukunft</th><th>Noch nicht bestätigt</th><th>Kilometer Zeitraum</th><th>Kilometer Zukunft</th><th>Kilometer gesamt</th><th>Spesen Zeitraum (€)</th><th>Spesen Zukunft (€)</th><th>Spesen gesamt (€)</th><th>Summe Zeitraum (€)</th><th>Summe Zukunft (€)</th><th>Summe gesamt (€)</th><th>Einzelaufstellung</th></tr></thead>
+<thead><tr><th>Coach / Beobachter</th><th>Spiele gesamt</th><th>Spiele im Zeitraum</th><th>Spiele in Zukunft</th><th>Noch nicht bestätigt</th><th>Kilometer Zeitraum</th><th>Kilometer Zukunft</th><th>Kilometer gesamt</th><th>Spesen Zeitraum (€)</th><th>Spesen Zukunft (€)</th><th>Spesen gesamt (€)</th><th>Summe Zeitraum (€)</th><th>Summe Zukunft (€)</th><th>Summe gesamt (€)</th><th id="overview-status-header">Einzelaufstellung<br><button type="button" id="overview-status-sort" class="secondary status-sort-button">Status sortieren</button></th></tr></thead>
 <tbody id="overview-rows"></tbody>
 </table></div>
 </div>
@@ -177,6 +178,27 @@ function compareNames(a,b){
  return cmp(lastName(a),lastName(b))||cmp(firstName(a),firstName(b))||cmp(displayName(a),displayName(b))||cmp(a.id,b.id);
 }
 function compareCoachCounts(a,b){return b.totalGames-a.totalGames||compareNames(a.person,b.person);}
+function compareCoachFirst(a,b){return firstName(a.person).localeCompare(firstName(b.person),"de",{sensitivity:"base"})||compareNames(a.person,b.person);}
+function expenseStatusRank(item,record){
+ if(!record)return 0;
+ const [label,kind]=reviewState(item,record);
+ if(kind==="bad")return 1;
+ if(record.status==="received")return 2;
+ if(record.status==="checked")return 3;
+ if(record.status==="approved")return 4;
+ if(record.status==="paid")return 5;
+ return 2;
+}
+function sortOverviewRows(rows,mode,from,to){
+ if(mode==="first")return rows.sort(compareCoachFirst);
+ if(mode==="last")return rows.sort((a,b)=>compareNames(a.person,b.person));
+ if(mode==="status"||mode==="status-reverse"){
+  const dir=mode==="status"?1:-1;
+  const ranks=new Map(rows.map(row=>[row,expenseLoadError?0:expenseStatusRank(row,reviewRecord(row.person.id,from,to))]));
+  return rows.sort((a,b)=>dir*(ranks.get(a)-ranks.get(b))||compareNames(a.person,b.person));
+ }
+ return rows.sort(compareCoachCounts);
+}
 // Splits use exactly the same games and future-games as the portal counters.
 function compensationTotals(item){
  const cents=amount=>Math.round(amount*100)/100;
@@ -436,7 +458,11 @@ function renderOverview(){
  }
  $("range-label").textContent=dateDE(from)+" – "+dateDE(to);
  const tbody=$("overview-rows");tbody.replaceChildren();
- const ordered=coachRows(coaches,from,to);
+ const mode=$("overview-sort").value;
+ const ordered=sortOverviewRows(coachRows(coaches,from,to),mode,from,to);
+ const statusSort=mode==="status"||mode==="status-reverse";
+ $("overview-status-header").setAttribute("aria-sort",statusSort?(mode==="status"?"ascending":"descending"):"none");
+ $("overview-status-sort").textContent=statusSort?(mode==="status"?"Status ↑":"Status ↓"):"Status sortieren";
  let totalGames=0,totalKm=0;
  for(const result of ordered){
   const coach=result.person;
@@ -490,6 +516,8 @@ function renderOverview(){
  $("status").textContent="Zeitraum: "+dateDE(from)+" bis "+dateDE(to)+". "+ordered.length+" Coaches angezeigt.";
 }
 $("search-form").addEventListener("submit",e=>e.preventDefault());
+$("overview-sort").addEventListener("change",renderOverview);
+$("overview-status-sort").addEventListener("click",()=>{const select=$("overview-sort");select.value=select.value==="status"?"status-reverse":"status";renderOverview()});
 for(const id of ["from","to"])$(id).addEventListener("change",()=>{
  if(!$(id).value)$(id).value=id==="from"?defaultFrom:berlinToday();
  clearDetails();renderOverview();
