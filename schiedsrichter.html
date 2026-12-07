@@ -37,6 +37,10 @@
 .coach-card-title .newcomer-since-summary{display:flex;flex-direction:column;align-items:flex-start;gap:4px;max-width:100%;margin-top:5px;padding:8px 11px;background:#dcfce7;border:1px solid #86c99c;border-radius:8px;color:#166534;box-sizing:border-box;overflow-wrap:anywhere;line-height:1.4}
 .coach-card-title .newcomer-since-summary strong{font-size:14px;color:#166534;font-weight:750}
 .coach-card-title .newcomer-since-summary span{font-size:12px;color:#166534;font-weight:550}
+.coach-card-title .referee-status.mentor-status{white-space:normal;line-height:1.4;padding:5px 9px}
+.coach-card-title .referee-status.mentor-complete{background:#dcfce7;color:#166534;border-color:#86c99c}
+.coach-card-title .referee-status.mentor-incomplete{background:#fff1c2;color:#795500;border-color:#e4c76c}
+.coach-card-title .referee-status.mentor-unknown{background:#edf0f4;color:#455468;border-color:#cbd3dd}
 .ref-summary-data{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:13px}
 .ref-info-group,.ref-games-section{min-width:0;background:white;border:1px solid #dce5ee;border-radius:10px;padding:12px}
 .ref-info-group h3,.ref-games-section h3{margin:0 0 9px;color:#365774;font-size:12px;text-transform:uppercase;letter-spacing:.035em;font-weight:800}
@@ -256,6 +260,8 @@ if(!user){
           const duration=sinceDuration(since,todayISO);
           if(duration!=="–"){const elapsed=document.createElement("span");elapsed.textContent="Dabei seit "+duration;sinceLine.append(elapsed);}
           title.append(sinceLine);
+          const completed=r.mentorCompleted===true||r.mentorCompleted==="ja";const incomplete=r.mentorCompleted===false||r.mentorCompleted==="nein";
+          const mentor=document.createElement("span");mentor.className="referee-status mentor-status "+(completed?"mentor-complete":incomplete?"mentor-incomplete":"mentor-unknown");mentor.textContent="Patensystem durchlaufen: "+(completed?"Ja":incomplete?"Nein":"Nicht erfasst");title.append(mentor);
         }
         const docsLink=document.createElement("a");
         docsLink.href="/schiedsrichter-profil.html?id="+encodeURIComponent(r.id)+"#profile-observations";
@@ -301,7 +307,7 @@ if(!user){
         count.title=(novice?"Betreut: bisherige Pateneinsätze vor heute; ":"Gesamt: bisherige Spiele ohne Pateneinsätze vor heute; ")+"Saison: 01.07."+seasonYear+" bis 30.06."+(seasonYear+1)+", bis gestern; geplant: heute und später. Testspiele ausgeschlossen.";
         gamesSection.append(count);details.append(gamesSection);
         summary.append(details);
-        summary.setAttribute("aria-label",name+" – "+(active?"Aktiv":"Inaktiv")+(isEWK?" – EWK "+ewkDisplay:"")+(novice?" – Schiedsrichter seit "+(normalizeSince(r.since)?normalizeSince(r.since).split("-").reverse().join("."):"nicht hinterlegt"):"")+": "+stats.map(([label,value])=>label+": "+(gamesError?"–":value)).join(", "));
+        summary.setAttribute("aria-label",name+" – "+(active?"Aktiv":"Inaktiv")+(isEWK?" – EWK "+ewkDisplay:"")+(novice?" – Schiedsrichter seit "+(normalizeSince(r.since)?normalizeSince(r.since).split("-").reverse().join("."):"nicht hinterlegt")+" – Patensystem durchlaufen: "+(yes(r.mentorCompleted)?"Ja":r.mentorCompleted===false||r.mentorCompleted==="nein"?"Nein":"Nicht erfasst"):"")+": "+stats.map(([label,value])=>label+": "+(gamesError?"–":value)).join(", "));
         card.append(summary);
         
         const contact=document.createElement("section");contact.className="ref-panel contact";
