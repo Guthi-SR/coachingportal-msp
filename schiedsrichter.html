@@ -78,7 +78,9 @@
 #ref-category button:focus-visible{outline:2px solid #142b46;outline-offset:3px}
 .ref-card.group-talent,.ref-card.group-newcomer,.ref-card.group-ewk{border-inline-start:5px solid var(--group-color)}
 .ref-card .coach-card-title .referee-status.group-category{background:var(--group-light);color:var(--group-text);border-color:var(--group-color)}
-.ref-card .coach-card-title .referee-status.ewk{background:#fee2e2;color:#991b1b;border-color:#fca5a5}</style><p id="ref-category-hint" style="color:#536b80;font-size:14px"></p><p id="status">Zugriff wird geprüft …</p><div class="ref-sort"><label for="referee-sort">Alphabetisch sortieren nach:</label><select id="referee-sort" aria-label="Schiedsrichter sortieren"><option value="last">Nachname (A–Z)</option><option value="first">Vorname (A–Z)</option></select></div><label for="ref-search">Schiedsrichter suchen</label><input id="ref-search" type="search" placeholder="Name eingeben …" autocomplete="off" style="display:block;width:100%;box-sizing:border-box;padding:12px;font:inherit;border:1px solid #b9c8d7;border-radius:9px;margin:8px 0 14px"><label style="display:flex;align-items:center;gap:9px;margin:0 0 16px;cursor:pointer;font-weight:600"><input id="hide-inactive" type="checkbox" checked style="width:18px;height:18px;accent-color:#142b46"> Inaktive ausblenden</label><div id="rows" class="ref-cards"></div><p id="hint" hidden>Neue Schiedsrichter kannst du unter „Schiedsrichterverwaltung“ erfassen.</p></section></main></div></div><script type="module">
+.ref-card .coach-card-title .referee-status.ewk{background:#fee2e2;color:#991b1b;border-color:#fca5a5}
+.ref-card.group-talent.ewk-candidate{border-inline-start-color:transparent;background-image:linear-gradient(#f9fbfd,#f9fbfd),linear-gradient(180deg,#1d4ed8,#6536a0 50%,#b91c1c);background-origin:padding-box,border-box;background-clip:padding-box,border-box}
+.ref-card .coach-card-title .referee-status.candidate{background:linear-gradient(110deg,#1d4ed8,#6536a0 50%,#b91c1c);color:#fff;border-color:transparent;white-space:normal}</style><p id="ref-category-hint" style="color:#536b80;font-size:14px"></p><p id="status">Zugriff wird geprüft …</p><div class="ref-sort"><label for="referee-sort">Alphabetisch sortieren nach:</label><select id="referee-sort" aria-label="Schiedsrichter sortieren"><option value="last">Nachname (A–Z)</option><option value="first">Vorname (A–Z)</option></select></div><label for="ref-search">Schiedsrichter suchen</label><input id="ref-search" type="search" placeholder="Name eingeben …" autocomplete="off" style="display:block;width:100%;box-sizing:border-box;padding:12px;font:inherit;border:1px solid #b9c8d7;border-radius:9px;margin:8px 0 14px"><label style="display:flex;align-items:center;gap:9px;margin:0 0 16px;cursor:pointer;font-weight:600"><input id="hide-inactive" type="checkbox" checked style="width:18px;height:18px;accent-color:#142b46"> Inaktive ausblenden</label><div id="rows" class="ref-cards"></div><p id="hint" hidden>Neue Schiedsrichter kannst du unter „Schiedsrichterverwaltung“ erfassen.</p></section></main></div></div><script type="module">
 import {cloudPeople} from "/portal-people.js";
 import {refereeBirthDetails} from "/portal-birthdate.js";
 import {createClient} from "https://esm.sh/@supabase/supabase-js@2.57.4";
@@ -167,14 +169,14 @@ if(!user){
       const group=refs.filter(r=>categoryOf(r)===category);
       $("ref-overview-heading").textContent=categoryLabels[category];
       for(const button of document.querySelectorAll("[data-ref-category]")){const key=button.dataset.refCategory;button.textContent=categoryLabels[key]+" ("+refs.filter(r=>categoryOf(r)===key).length+")";button.setAttribute("aria-pressed",String(key===category))}
-      $("ref-category-hint").textContent=category==="talent"?"Schiedsrichter ohne Neuling- und EWK-Kennzeichnung. Für Neuaufnahmen sind mindestens 12 selbst geleitete Spiele Voraussetzung.":category==="ewk"?"EWK-Schiedsrichter gehören zum Bezirk. Sie werden getrennt von der Talentschmiede und den Neulingen geführt.":"Patensystem – ausschließlich Pateneinsätze. Keine automatische Aufnahme in die Talentschmiede.";
+      $("ref-category-hint").textContent=category==="talent"?"Schiedsrichter ohne Neuling- und EWK-Kennzeichnung. Für Neuaufnahmen sind mindestens 12 selbst geleitete Spiele Voraussetzung. EWK-Anwärter bleiben bis zur tatsächlichen Übernahme durch den Bezirk in der Talentschmiede.":category==="ewk"?"EWK-Schiedsrichter gehören zum Bezirk. Sie werden getrennt von der Talentschmiede und den Neulingen geführt.":"Patensystem – ausschließlich Pateneinsätze. Keine automatische Aufnahme in die Talentschmiede.";
       $("ref-search").previousElementSibling.textContent=categoryLabels[category]+" suchen";
       const query=$("ref-search").value.trim().toLocaleLowerCase("de");
       const filtered=[...group].sort(compare).filter(r=>(!$("hide-inactive").checked||r.status!=="inaktiv")&&(r.name||[r.first,r.last].filter(Boolean).join(" ")).toLocaleLowerCase("de").includes(query));
       for(const r of filtered){
-        const novice=categoryOf(r)==="newcomer";
+        const novice=categoryOf(r)==="newcomer";const candidate=categoryOf(r)==="talent"&&yes(r.ewkCandidate);
         const name=r.name||[r.first,r.last].filter(Boolean).join(" ")||"Unbenannt";
-        const card=document.createElement("details");card.className="ref-card group-"+categoryOf(r);
+        const card=document.createElement("details");card.className="ref-card group-"+categoryOf(r)+(candidate?" ewk-candidate":"");
         const summary=document.createElement("summary");
         const header=document.createElement("div");header.className="ref-summary-top";
         const avatar=document.createElement("div");avatar.className="ref-avatar";
@@ -200,6 +202,7 @@ if(!user){
         const statusBadge=document.createElement("span");statusBadge.className="referee-status "+(active?"active":"inactive");
         statusBadge.textContent=active?"Aktiv":"Inaktiv";
         line.append(bold,statusBadge);const groupBadge=document.createElement("span");groupBadge.className="referee-status group-category";groupBadge.textContent=categoryOf(r)==="talent"?"Gruppe / Talentschmiede":categoryOf(r)==="ewk"?"Bezirk":"Neuling";line.append(groupBadge);
+        if(candidate){const cb=document.createElement("span");cb.className="referee-status candidate";const from=String(r.ewkCandidateFrom||"");const formatted=/^\d{4}-\d{2}-\d{2}$/.test(from)?from.split("-").reverse().join("."):"";cb.textContent="EWK-Anwärter"+(formatted?" · ab "+formatted:"");line.append(cb);}
         const isEWK=r.ewk===true||r.ewk==="ja";
         let ewkDisplay="";
         if(isEWK){
