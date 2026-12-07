@@ -249,10 +249,11 @@ function reviewState(item,record){
  const totals=compensationTotals(item).period;
  if(record.source_snapshot!==reviewSnapshot(item))return ["Sollwerte geändert – erneut prüfen","bad"];
  if(totals.missing)return ["Kilometer fehlen – Prüfung offen","bad"];
- if(Number(record.submitted_cents)!==reviewCents(totals.total))return ["Abweichung "+money((Number(record.submitted_cents)-reviewCents(totals.total))/100),"bad"];
- const lineMismatch=item.games.some(g=>{const m=gameCompensation(g),o=record.line_items?.[String(g.game_key)];return o&&[[o.km100,m.km],[o.mileage_cents,m.mileage],[o.fee_cents,m.fee]].some(([v,e])=>v!=null&&(e==null||Number(v)!==reviewCents(e)))});
- if(lineMismatch)return ["Einzelpositionen weichen ab","bad"];
  const labels={checked:"Geprüft",approved:"Freigegeben",paid:"Ausbezahlt"};
+ const prefix=labels[record.status]?labels[record.status]+" – ":"";
+ if(Number(record.submitted_cents)!==reviewCents(totals.total))return [prefix+"Abweichung "+money((Number(record.submitted_cents)-reviewCents(totals.total))/100),"bad"];
+ const lineMismatch=item.games.some(g=>{const m=gameCompensation(g),o=record.line_items?.[String(g.game_key)];return o&&[[o.km100,m.km],[o.mileage_cents,m.mileage],[o.fee_cents,m.fee]].some(([v,e])=>v!=null&&(e==null||Number(v)!==reviewCents(e)))});
+ if(lineMismatch)return [prefix+"Einzelpositionen weichen ab","bad"];
  return record.status==="received"?["Betrag stimmt überein","ok"]:[labels[record.status]||"Eingegangen","done"];
 }
 function stateBadge(label,kind){const e=document.createElement("span");e.className="expense-state "+kind;e.textContent=label;return e}
@@ -286,6 +287,7 @@ function renderExpenseReview(item,id){
  if(stale)el("p","Die Sollwerte haben sich seit der letzten Speicherung geändert. Bitte erneut prüfen. Bei bereits erfolgter Auszahlung ist eine gesonderte Klärung erforderlich.",panel,"hint");
  if(totals.missing)el("p","Fehlende Kilometer: Der Sollbetrag ist unvollständig. Freigabe erst nach Ergänzung möglich.",panel,"hint");
  const noteLabel=el("label","Bemerkung",panel),note=el("textarea",null,noteLabel);note.rows=2;note.maxLength=4000;note.value=record?.note||"";note.readOnly=locked;
+ const deviationHint=el("p","",panel,"hint");
  const details=el("details",null,panel);el("summary","Einzelpositionen prüfen (optional)",details);
  el("p","Nur bei Bedarf die gemeldeten Werte eingeben. Leere Felder werden nicht bewertet.",details,"hint");
  const lines=[];
@@ -316,17 +318,20 @@ function renderExpenseReview(item,id){
   return {amount,entries,invalid,mismatch};
  }
  function refresh(){
-  const v=values(),match=v.amount!==null&&!v.invalid&&v.amount===expected&&!totals.missing&&!v.mismatch;
+  const v=values(),discrepancy=v.amount!==expected||v.mismatch;
   diff.value=v.amount===null||v.invalid?"":fmt(v.amount-expected);
-  const same=record&&!stale&&v.amount===Number(record.submitted_cents)&&note.value===record.note&&Object.keys(v.entries).length===Object.keys(record.line_items||{}).length&&Object.entries(v.entries).every(([k,o])=>["km100","mileage_cents","fee_cents"].every(key=>o[key]===record.line_items?.[k]?.[key]));
-  const stage=same?record.status:"received";
-  let display=locked?reviewState(item,record):v.amount===null?["Noch nicht eingegangen",""]:v.invalid?["Ungültige Eingabe","bad"]:totals.missing?["Soll unvollständig","bad"]:v.amount!==expected?["Abweichung "+money((v.amount-expected)/100),"bad"]:v.mismatch?["Einzelpositionen weichen ab","bad"]:same&&stage!=="received"?reviewState(item,record):["Betrag stimmt überein","ok"];
+  const sameData=record&&!stale&&v.amount===Number(record.submitted_cents)&&Object.keys(v.entries).length===Object.keys(record.line_items||{}).length&&Object.entries(v.entries).every(([k,o])=>["km100","mileage_cents","fee_cents"].every(key=>o[key]===record.line_items?.[k]?.[key]));
+  const sameNote=sameData&&note.value===record.note;
+  const stage=sameData?(record.status==="approved"&&!sameNote?"checked":record.status):"received";
+  let display=locked?reviewState(item,record):v.amount===null?["Noch nicht eingegangen",""]:v.invalid?["Ungültige Eingabe","bad"]:totals.missing?["Soll unvollständig","bad"]:stage!=="received"?reviewState(item,{...record,status:stage}):v.amount!==expected?["Abweichung "+money((v.amount-expected)/100),"bad"]:v.mismatch?["Einzelpositionen weichen ab","bad"]:["Betrag stimmt überein","ok"];
   state.textContent=display[0];state.className="expense-state "+display[1];
-  for(const {status,b} of buttons)b.disabled=expenseBusy||locked||v.invalid||v.amount===null||(status!=="received"&&!match)||(status==="approved"&&stage!=="checked")||(status==="paid"&&stage!=="approved");
+  deviationHint.textContent=!locked&&!v.invalid&&v.amount!==null&&discrepancy?"Prüfung trotz Abweichung möglich. Für die Freigabe bitte eine Begründung als Bemerkung eintragen und die Abweichung bestätigen.":"";
+  for(const {status,b} of buttons)b.disabled=expenseBusy||locked||v.invalid||v.amount===null||(status!=="received"&&totals.missing)||(status==="approved"&&(stage!=="checked"||(discrepancy&&!note.value.trim())))||(status==="paid"&&stage!=="approved");
  }
  async function save(status){
   refresh();if(buttons.find(x=>x.status===status).b.disabled)return;
   const v=values();
+  if(status==="approved"&&(v.amount!==expected||v.mismatch)&&!confirm("Abrechnung trotz Abweichung freigeben? Soll: "+money(expected/100)+" · Eingereicht: "+money(v.amount/100)+" · Differenz: "+money((v.amount-expected)/100)+(v.mismatch?" · Einzelpositionen weichen ab.":"")+"\nDie Bemerkung wird gespeichert. Es wird keine Überweisung ausgelöst."))return;
   if(status==="paid"&&!confirm("Auszahlung als erfolgt markieren? Es wird keine Überweisung ausgelöst."))return;
   expenseBusy=true;refresh();msg.textContent="Wird gespeichert …";
   try{
