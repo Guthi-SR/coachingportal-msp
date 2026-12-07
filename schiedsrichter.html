@@ -202,7 +202,7 @@ if(!user){
         const statusBadge=document.createElement("span");statusBadge.className="referee-status "+(active?"active":"inactive");
         statusBadge.textContent=active?"Aktiv":"Inaktiv";
         line.append(bold,statusBadge);const groupBadge=document.createElement("span");groupBadge.className="referee-status group-category";groupBadge.textContent=categoryOf(r)==="talent"?"Gruppe / Talentschmiede":categoryOf(r)==="ewk"?"Bezirk":"Neuling";line.append(groupBadge);
-        if(candidate){const cb=document.createElement("span");cb.className="referee-status candidate";const from=String(r.ewkCandidateFrom||"");const formatted=/^\d{4}-\d{2}-\d{2}$/.test(from)?from.split("-").reverse().join("."):"";cb.textContent="EWK-Anwärter"+(formatted?" · ab "+formatted:"");line.append(cb);}
+        if(candidate){const cb=document.createElement("span");cb.className="referee-status candidate";const from=String(r.ewkCandidateFrom||"");const month=from.match(/^(\d{4})-(0[1-9]|1[0-2])(?:-\d{2})?$/);const formatted=month?month[2]+"."+month[1]:"";cb.textContent="EWK-Anwärter"+(formatted?" · ab "+formatted:"");line.append(cb);}
         const isEWK=r.ewk===true||r.ewk==="ja";
         let ewkDisplay="";
         if(isEWK){
