@@ -96,7 +96,7 @@ td,th{padding:13px;border-bottom:1px solid #e4e8ee;text-align:left}tr:last-child
 .expense-panel label{display:block;font-weight:600}.expense-panel textarea{margin:5px 0 12px}
 .expense-actions{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.expense-actions button:disabled{opacity:.5;cursor:not-allowed}
 .expense-state{display:inline-block;font-size:13px;font-weight:700;padding:4px 8px;border-radius:6px;margin:6px 0;background:#e8edf3;color:#4b5563;white-space:normal}
-.expense-state.ok{background:#d9f3e4;color:#166534}.expense-state.bad{background:#fde8e8;color:#a32020}.expense-state.done{background:#dbeafe;color:#1e40af}
+.expense-state-group{display:inline-flex;flex-wrap:wrap;gap:4px;align-items:center}.expense-state.ok{background:#d9f3e4;color:#166534}.expense-state.bad{background:#fde8e8;color:#a32020}.expense-state.done{background:#dbeafe;color:#1e40af}
 .expense-panel summary{cursor:pointer;font-weight:650;padding:10px 0}.expense-line{border-top:1px solid #dce5ee;padding:12px 0}
 .expense-line input{margin-top:4px}.expense-line .hint{margin:4px 0}
 </style><style id="portal-menu-initial-gate">nav[aria-label="Hauptmenü"]{opacity:0!important;pointer-events:none!important}body.portal-menu-ready nav[aria-label="Hauptmenü"]{opacity:1!important;pointer-events:auto!important}</style></head><body>
@@ -251,12 +251,20 @@ function reviewState(item,record){
  if(totals.missing)return ["Kilometer fehlen – Prüfung offen","bad"];
  const labels={checked:"Geprüft",approved:"Freigegeben",paid:"Ausbezahlt"};
  const prefix=labels[record.status]?labels[record.status]+" – ":"";
- if(Number(record.submitted_cents)!==reviewCents(totals.total))return [prefix+"Abweichung "+money((Number(record.submitted_cents)-reviewCents(totals.total))/100),"bad"];
+ const amountMismatch=Number(record.submitted_cents)!==reviewCents(totals.total);
+ const amountWarning=amountMismatch?"Abweichung "+money((Number(record.submitted_cents)-reviewCents(totals.total))/100):"";
+ if(record.status!=="approved"&&amountMismatch)return [prefix+amountWarning,"bad"];
  const lineMismatch=item.games.some(g=>{const m=gameCompensation(g),o=record.line_items?.[String(g.game_key)];return o&&[[o.km100,m.km],[o.mileage_cents,m.mileage],[o.fee_cents,m.fee]].some(([v,e])=>v!=null&&(e==null||Number(v)!==reviewCents(e)))});
+ if(record.status==="approved")return ["Freigegeben","ok",[amountWarning,lineMismatch?"Einzelpositionen weichen ab":""].filter(Boolean).join(" · ")];
  if(lineMismatch)return [prefix+"Einzelpositionen weichen ab","bad"];
  return record.status==="received"?["Betrag stimmt überein","ok"]:[labels[record.status]||"Eingegangen","done"];
 }
-function stateBadge(label,kind){const e=document.createElement("span");e.className="expense-state "+kind;e.textContent=label;return e}
+function setStateBadge(e,label,kind,warning){
+ e.className="expense-state-group";e.replaceChildren();
+ const add=(text,color)=>{const badge=document.createElement("span");badge.className="expense-state "+color;badge.textContent=text;e.append(badge)};
+ add(label,kind);if(warning)add(warning,"bad");
+}
+function stateBadge(label,kind,warning){const e=document.createElement("span");setStateBadge(e,label,kind,warning);return e}
 async function loadExpenseReviews(){
  expenseReviews.clear();expenseLoadError=null;
  try{
@@ -324,7 +332,8 @@ function renderExpenseReview(item,id){
   const sameNote=sameData&&note.value===record.note;
   const stage=sameData?(record.status==="approved"&&!sameNote?"checked":record.status):"received";
   let display=locked?reviewState(item,record):v.amount===null?["Noch nicht eingegangen",""]:v.invalid?["Ungültige Eingabe","bad"]:totals.missing?["Soll unvollständig","bad"]:stage!=="received"?reviewState(item,{...record,status:stage}):v.amount!==expected?["Abweichung "+money((v.amount-expected)/100),"bad"]:v.mismatch?["Einzelpositionen weichen ab","bad"]:["Betrag stimmt überein","ok"];
-  state.textContent=display[0];state.className="expense-state "+display[1];
+  setStateBadge(state,...display);
+  diff.style.color=!v.invalid&&v.amount!==null&&v.amount!==expected?"#a32020":"";
   deviationHint.textContent=!locked&&!v.invalid&&v.amount!==null&&discrepancy?"Prüfung trotz Abweichung möglich. Für die Freigabe bitte eine Begründung als Bemerkung eintragen und die Abweichung bestätigen.":"";
   for(const {status,b} of buttons)b.disabled=expenseBusy||locked||v.invalid||v.amount===null||(status!=="received"&&totals.missing)||(status==="approved"&&(stage!=="checked"||(discrepancy&&!note.value.trim())))||(status==="paid"&&stage!=="approved");
  }
