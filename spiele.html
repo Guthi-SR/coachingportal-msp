@@ -419,6 +419,15 @@ function venueLocationCompatible(source,candidate){
  if(sourceTown&&!candidateTown&&!sourceZip)return false;
  return true;
 }
+function venueFacilityName(value){
+ return String(value||"").replace(/\b(?:platz|spielfeld|spielfläche|rasenplatz|kunstrasenplatz)\s*(?:nr\.?\s*)?(?:\d{1,2}|[IVX]{1,4})(?=\s*(?:[,;/)-]|$))/gi,"").split(",")[0].toLocaleLowerCase("de-DE").normalize("NFKD").replace(/\p{M}/gu,"").replace(/[^\p{L}\p{N}]+/gu," ").trim();
+}
+function facilityMatch(source,candidate,address=""){
+ if(!venueLocationCompatible(source,candidate+" "+address))return 0;
+ const a=venueFacilityName(source),b=venueFacilityName(candidate);
+ if(!a||!b||a!==b||/^(sportplatz|sportanlage|sportgelande|sportzentrum|stadion|arena|platz|rasenplatz|kunstrasenplatz)$/.test(a))return 0;
+ return 20;
+}
 function venueSimilarity(source,candidate){
  const a=venueWords(source),b=venueWords(candidate);
  if(!a.length||!b.length||!venueLocationCompatible(source,candidate))return 0;
@@ -429,13 +438,15 @@ function venueSimilarity(source,candidate){
  if(!distinctive.length)return 0;
  return 3*distinctive.length+shared.length/Math.max(a.length,b.length);
 }
-async function showSimilarVenues(g){
+async function showSimilarVenues(g,query=""){
  const box=$("venue-similar-suggestions");box.replaceChildren();
  const {data,error}=await sb.from("portal_confirmed_venues").select("venue_name,verified_address,lat,lon").eq("owner_id",userId);
  if(error)throw error;
  if(venueGame!==g)return;
  const matches=(data||[]).filter(v=>String(v.venue_name||"").trim().toLocaleLowerCase("de-DE")!==String(g.venue||"").trim().toLocaleLowerCase("de-DE"))
   .map(v=>({...v,score:Math.max(
+    facilityMatch(query||g.venue,v.venue_name,v.verified_address),
+    venueSimilarity(query||g.venue,v.venue_name+" "+v.verified_address),
     venueSimilarity([g.venue,g.venue_route_address].filter(Boolean).join(" "),v.venue_name+" "+v.verified_address),
     venueSimilarity([g.venue,g.venue_route_address].filter(Boolean).join(" "),v.verified_address+" "+v.venue_name)
    )}))
@@ -502,6 +513,7 @@ $("venue-check-search").addEventListener("click",async()=>{
  if(!g||!query){$("venue-check-status").textContent="Bitte einen Sportplatznamen oder eine vollständige Adresse eingeben.";return}
  if(!$("venue-check-consent").checked){$("venue-check-status").textContent="Bitte zuerst der Übertragung der Spielstättenangabe an OpenStreetMap/Nominatim zustimmen.";return}
  const button=$("venue-check-search");button.disabled=true;$("venue-check-status").textContent="Adresse wird gesucht …";
+ void showSimilarVenues(g,query).catch(e=>console.warn("Ähnliche Spielstätten:",e));
  try{
   const {data:{session}}=await sb.auth.getSession();if(!session?.access_token)throw Error("Bitte erneut anmelden.");
   const response=await fetch("/api/venue-check",{method:"POST",headers:{"content-type":"application/json",Authorization:"Bearer "+session.access_token},body:JSON.stringify({gameKey:g.game_key,query})});
