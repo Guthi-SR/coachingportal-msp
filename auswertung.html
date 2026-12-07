@@ -93,7 +93,7 @@ td,th{padding:13px;border-bottom:1px solid #e4e8ee;text-align:left}tr:last-child
 .expense-panel{border:1px solid #c7d5e3;border-radius:10px;background:#f8fafc;padding:15px;margin:18px 0}
 .expense-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px;align-items:start}
 .expense-panel input,.expense-panel textarea{display:block;width:100%;font:inherit;padding:9px;border:1px solid #b5c4d3;border-radius:6px;box-sizing:border-box;background:white}
-.expense-panel label{display:block;font-weight:600}.expense-panel textarea{margin:5px 0 12px}
+.expense-panel label{display:block;font-weight:600}.expense-panel [hidden]{display:none!important}.expense-panel textarea{margin:5px 0 12px}
 .expense-actions{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.expense-actions button:disabled{opacity:.5;cursor:not-allowed}
 .expense-state{display:inline-block;font-size:13px;font-weight:700;padding:4px 8px;border-radius:6px;margin:6px 0;background:#e8edf3;color:#4b5563;white-space:normal}
 .expense-state-group{display:inline-flex;flex-wrap:wrap;gap:4px;align-items:center}.expense-state.ok{background:#d9f3e4;color:#166534}.expense-state.bad{background:#fde8e8;color:#a32020}.expense-state.done{background:#dbeafe;color:#1e40af}
@@ -250,12 +250,13 @@ function reviewState(item,record){
  if(record.source_snapshot!==reviewSnapshot(item))return ["Sollwerte geändert – erneut prüfen","bad"];
  if(totals.missing)return ["Kilometer fehlen – Prüfung offen","bad"];
  const labels={checked:"Geprüft",approved:"Freigegeben",paid:"Ausbezahlt"};
+ if(record.status==="approved")return ["Freigegeben","ok"];
+ if(record.status==="paid")return ["Ausbezahlt","done"];
  const prefix=labels[record.status]?labels[record.status]+" – ":"";
  const amountMismatch=Number(record.submitted_cents)!==reviewCents(totals.total);
  const amountWarning=amountMismatch?"Abweichung "+money((Number(record.submitted_cents)-reviewCents(totals.total))/100):"";
- if(record.status!=="approved"&&amountMismatch)return [prefix+amountWarning,"bad"];
+ if(amountMismatch)return [prefix+amountWarning,"bad"];
  const lineMismatch=item.games.some(g=>{const m=gameCompensation(g),o=record.line_items?.[String(g.game_key)];return o&&[[o.km100,m.km],[o.mileage_cents,m.mileage],[o.fee_cents,m.fee]].some(([v,e])=>v!=null&&(e==null||Number(v)!==reviewCents(e)))});
- if(record.status==="approved")return ["Freigegeben","ok",[amountWarning,lineMismatch?"Einzelpositionen weichen ab":""].filter(Boolean).join(" · ")];
  if(lineMismatch)return [prefix+"Einzelpositionen weichen ab","bad"];
  return record.status==="received"?["Betrag stimmt überein","ok"]:[labels[record.status]||"Eingegangen","done"];
 }
@@ -333,8 +334,11 @@ function renderExpenseReview(item,id){
   const stage=sameData?(record.status==="approved"&&!sameNote?"checked":record.status):"received";
   let display=locked?reviewState(item,record):v.amount===null?["Noch nicht eingegangen",""]:v.invalid?["Ungültige Eingabe","bad"]:totals.missing?["Soll unvollständig","bad"]:stage!=="received"?reviewState(item,{...record,status:stage}):v.amount!==expected?["Abweichung "+money((v.amount-expected)/100),"bad"]:v.mismatch?["Einzelpositionen weichen ab","bad"]:["Betrag stimmt überein","ok"];
   setStateBadge(state,...display);
+  const finalized=stage==="approved"||locked;
+  diff.parentElement.hidden=finalized;
+  for(const line of lines)line.compare.hidden=finalized;
   diff.style.color=!v.invalid&&v.amount!==null&&v.amount!==expected?"#a32020":"";
-  deviationHint.textContent=!locked&&!v.invalid&&v.amount!==null&&discrepancy?"Prüfung trotz Abweichung möglich. Für die Freigabe bitte eine Begründung als Bemerkung eintragen und die Abweichung bestätigen.":"";
+  deviationHint.textContent=!finalized&&!v.invalid&&v.amount!==null&&discrepancy?"Prüfung trotz Abweichung möglich. Für die Freigabe bitte eine Begründung als Bemerkung eintragen und die Abweichung bestätigen.":"";
   for(const {status,b} of buttons)b.disabled=expenseBusy||locked||v.invalid||v.amount===null||(status!=="received"&&totals.missing)||(status==="approved"&&(stage!=="checked"||(discrepancy&&!note.value.trim())))||(status==="paid"&&stage!=="approved");
  }
  async function save(status){
