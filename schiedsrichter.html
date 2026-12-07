@@ -34,6 +34,9 @@
 .referee-title-line{align-items:flex-start;gap:7px}
 .coach-card-title .referee-full-name{font-size:19px;font-weight:800;line-height:1.2;display:block;width:100%;color:#142b46;overflow-wrap:anywhere}
 .coach-card-title .referee-subtitle{font-size:13px;color:#5a7188;line-height:1.35}
+.coach-card-title .newcomer-since-summary{display:flex;flex-direction:column;align-items:flex-start;gap:4px;max-width:100%;margin-top:5px;padding:8px 11px;background:#dcfce7;border:1px solid #86c99c;border-radius:8px;color:#166534;box-sizing:border-box;overflow-wrap:anywhere;line-height:1.4}
+.coach-card-title .newcomer-since-summary strong{font-size:14px;color:#166534;font-weight:750}
+.coach-card-title .newcomer-since-summary span{font-size:12px;color:#166534;font-weight:550}
 .ref-summary-data{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:13px}
 .ref-info-group,.ref-games-section{min-width:0;background:white;border:1px solid #dce5ee;border-radius:10px;padding:12px}
 .ref-info-group h3,.ref-games-section h3{margin:0 0 9px;color:#365774;font-size:12px;text-transform:uppercase;letter-spacing:.035em;font-weight:800}
@@ -245,6 +248,15 @@ if(!user){
         const sub=document.createElement("small");sub.className="referee-subtitle";
         sub.textContent=[r.club,r.city].filter(Boolean).join(" · ")||"Schiedsrichter";
         title.append(sub);
+        if(novice){
+          const since=normalizeSince(r.since);
+          const sinceLine=document.createElement("div");sinceLine.className="newcomer-since-summary";
+          const start=document.createElement("strong");start.textContent="Schiedsrichter seit: "+(since?since.split("-").reverse().join("."):"Nicht hinterlegt");
+          sinceLine.append(start);
+          const duration=sinceDuration(since,todayISO);
+          if(duration!=="–"){const elapsed=document.createElement("span");elapsed.textContent="Dabei seit "+duration;sinceLine.append(elapsed);}
+          title.append(sinceLine);
+        }
         const docsLink=document.createElement("a");
         docsLink.href="/schiedsrichter-profil.html?id="+encodeURIComponent(r.id)+"#profile-observations";
         docsLink.textContent="Beobachtungsbögen";
@@ -268,7 +280,7 @@ if(!user){
         details.append(personal);
         const grades=document.createElement("section");grades.className="ref-info-group";
         const gradeLabel=document.createElement("h3");gradeLabel.textContent=novice?"Patensystem":"Einsatzbereich";grades.append(gradeLabel);
-        if(novice){addInfo(grades,"Qualifikation","Neuling");const since=normalizeSince(r.since);addInfo(grades,"Schiedsrichter seit",since?since.split("-").reverse().join("."):"Nicht hinterlegt");addInfo(grades,"Dauer",sinceDuration(since,todayISO));}else{
+        if(novice){addInfo(grades,"Qualifikation","Neuling");}else{
         addInfo(grades,"Spielklasse",r.gameClass||"–");
         const assYes=r.assistantSuitable===true||r.assistantSuitable==="ja";
         const assDefined=r.assistantSuitable===true||r.assistantSuitable===false||r.assistantSuitable==="ja"||r.assistantSuitable==="nein";
@@ -289,7 +301,7 @@ if(!user){
         count.title=(novice?"Betreut: bisherige Pateneinsätze vor heute; ":"Gesamt: bisherige Spiele ohne Pateneinsätze vor heute; ")+"Saison: 01.07."+seasonYear+" bis 30.06."+(seasonYear+1)+", bis gestern; geplant: heute und später. Testspiele ausgeschlossen.";
         gamesSection.append(count);details.append(gamesSection);
         summary.append(details);
-        summary.setAttribute("aria-label",name+" – "+(active?"Aktiv":"Inaktiv")+(isEWK?" – EWK "+ewkDisplay:"")+": "+stats.map(([label,value])=>label+": "+(gamesError?"–":value)).join(", "));
+        summary.setAttribute("aria-label",name+" – "+(active?"Aktiv":"Inaktiv")+(isEWK?" – EWK "+ewkDisplay:"")+(novice?" – Schiedsrichter seit "+(normalizeSince(r.since)?normalizeSince(r.since).split("-").reverse().join("."):"nicht hinterlegt"):"")+": "+stats.map(([label,value])=>label+": "+(gamesError?"–":value)).join(", "));
         card.append(summary);
         
         const contact=document.createElement("section");contact.className="ref-panel contact";
