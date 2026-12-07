@@ -107,10 +107,11 @@
 <main><section><div id="referee-return-wrap" hidden style="margin:0 0 12px"><a id="referee-return-link" href="/schiedsrichter.html" style="display:inline-flex;align-items:center;gap:7px;padding:9px 13px;border:1px solid #b9c9d8;border-radius:8px;background:#f4f8fc;text-decoration:none;font-weight:650">← Zurück zum Schiedsrichter</a></div><h2>Spiele und Bogenstatus</h2><p id="status" role="status">Spiele und Bögen werden geladen …</p>
 <div class="legend"><span><i class="dot green"></i>Grün: Bogen versendet</span><span><i class="dot yellow"></i>Gelb: Spiel in den nächsten 5 Tagen</span><span><i class="dot red"></i>Rot: Bogen überfällig oder zurück zum Beobachter</span></div>
 <div class="card" id="global-route-setting-card" style="margin:12px 0;padding:14px">
- <label id="global-route-consent-label" style="display:flex;gap:10px;align-items:flex-start;font-weight:650"><input id="global-route-consent" type="checkbox" style="width:20px;height:20px;flex:none"> Automatische Routenberechnung für alle meine Spiele erlauben</label>
+ <label id="global-route-consent-label" style="display:flex;gap:10px;align-items:flex-start;font-weight:650"><input id="global-route-consent" type="checkbox" style="width:20px;height:20px;flex:none"> Routenberechnung für alle meine Spiele erlauben</label>
  <p class="small" style="margin:7px 0 0">Diese zentrale Admin-Einstellung wird in Supabase gespeichert und gilt auf allen Geräten. Für die Routenberechnung werden Coach-Wohnadresse und bestätigte Spielstätte an die Kartendienste übertragen. Kilometer werden erst nach deiner Kontrolle gespeichert.</p>
  <p id="global-route-consent-status" class="small" aria-live="polite"></p>
  <button type="button" id="global-route-consent-revoke" hidden>Routenzustimmung widerrufen</button>
+ <button type="button" id="start-route-review" disabled>Offene Kilometer prüfen</button>
 </div>
 <details id="venue-route-overview" style="margin:12px 0;border:1px solid #d9e2ec;border-radius:12px;padding:12px">
  <summary style="font-weight:750;cursor:pointer">Spielstätten &amp; Kilometer – Übersicht</summary>
@@ -158,9 +159,10 @@
  <p id="venue-check-game" class="small"></p>
  <label for="venue-check-query">Sportplatzname oder vollständige Adresse</label>
  <input id="venue-check-query" type="text" maxlength="240" placeholder="Sportplatz, Straße, PLZ und Ort">
- <label class="venue-consent"><input id="venue-check-consent" type="checkbox"> Ich stimme zu, dass die Spielstätte für die Adresssuche an OpenStreetMap/Nominatim übertragen wird. Sobald die Spielstätte bestätigt und ein Coach zugeordnet ist, wird die Fahrtstrecke automatisch über Kartendienste berechnet. Dabei wird auch die Wohnadresse des Coaches übertragen. Die Kilometer werden erst nach meiner Bestätigung gespeichert.</label>
+ <label class="venue-consent"><input id="venue-check-consent" type="checkbox"> Ich stimme zu, dass die Spielstätte für die Adresssuche an OpenStreetMap/Nominatim bzw. Photon übertragen wird. Die Spielstättenprüfung benötigt keine Coach-Wohnadresse.</label>
  <div class="venue-actions"><button type="button" id="venue-check-search">Adresse suchen</button><button type="button" id="venue-route-calc" disabled>Fahrtstrecke berechnen</button><button type="button" id="venue-google-maps" hidden>Route in Google Maps öffnen</button></div>
  <p id="venue-check-status" role="status" aria-live="polite"></p>
+ <p id="venue-route-status" role="status" aria-live="polite"></p>
  <div id="venue-similar-suggestions" aria-live="polite"></div>
  <div id="venue-check-results"></div>
  <p class="small">Bitte prüfe, ob die gefundene Position wirklich zum Sportplatz gehört. Eine Kartenadresse allein ist noch keine Bestätigung.</p>
@@ -362,6 +364,7 @@ async function loadRouteConsent(){
  if(error)throw error;
  routeConsentEnabled=data?.route_consent_enabled===true;
  $("global-route-consent").checked=routeConsentEnabled;
+ $("start-route-review").disabled=!routeConsentEnabled;
  $("global-route-consent-label").hidden=routeConsentEnabled;
  $("global-route-consent-revoke").hidden=!routeConsentEnabled;
  $("global-route-consent-status").textContent=routeConsentEnabled?"Zentrale Admin-Zustimmung ist in Supabase gespeichert.":"";
@@ -381,8 +384,7 @@ async function saveRouteConsent(allowed){
   $("global-route-consent-label").hidden=allowed;
   $("global-route-consent-revoke").hidden=!allowed;
   status.textContent=allowed?"Zustimmung zentral in Supabase gespeichert.":"Zentrale Routenzustimmung widerrufen.";
-  if(allowed&&games.length)void startRouteReview();
-  $("venue-check-consent").checked=allowed;
+  $("start-route-review").disabled=!allowed;
  }catch(e){toggle.checked=routeConsentEnabled;status.textContent="Speichern fehlgeschlagen: "+e.message}
  finally{toggle.disabled=false}
 }
@@ -461,6 +463,7 @@ function openVenueCheck(g){
  $("venue-check-query").value=g.venue_route_address||g.venue||"";
  $("venue-check-consent").checked=hasRouteConsent();
  $("venue-check-status").textContent="";
+ $("venue-route-status").textContent="";$("venue-google-maps").hidden=true;
  $("venue-check-results").replaceChildren();
  $("venue-similar-suggestions").replaceChildren();
  $("venue-route-calc").disabled=!g.coach_id||!g.venue_route_address;
@@ -476,10 +479,7 @@ async function loadConfirmedVenue(g){
    $("venue-check-status").textContent="Bereits bestätigte Spielstätte gefunden: "+data.verified_address;
    if(!g.venue_route_address||g.venue_route_address!==data.verified_address)$("venue-check-query").value=data.verified_address;
    renderVenueCandidates([{label:data.verified_address,lat:data.lat,lon:data.lon,category:"confirmed",type:"confirmed",address:{}}],true);
-   if(g.coach_id&&g.venue_route_address===data.verified_address&&!g.route_checked_at){
-    $("venue-check-status").textContent+=" · Fahrtstrecke wird vorbereitet.";
-    if(hasRouteConsent()&&!batchRouteRunning)void calculateConfirmedVenueRoute(g);
-   }
+
   }
  }catch(e){$("venue-check-status").textContent="Gespeicherte Bestätigung konnte nicht geladen werden: "+e.message}
 }
@@ -525,22 +525,22 @@ async function confirmVenue(p){
   render();
   $("venue-check-status").textContent="Spielstätte bestätigt und gespeichert. Die Adresse kann für weitere Spiele mit demselben Sportplatz wiederverwendet werden.";
   $("venue-route-calc").disabled=!g.coach_id;
-  if(g.coach_id&&$("venue-check-consent").checked)void calculateConfirmedVenueRoute(g);
+
  }catch(e){$("venue-check-status").textContent="Speichern fehlgeschlagen: "+e.message}
 }
 async function calculateConfirmedVenueRoute(g){
- if(!g?.coach_id){$("venue-check-status").textContent="Bitte zuerst einen Coach zuordnen.";return}
- if(!$("venue-check-consent").checked){$("venue-check-status").textContent="Bitte zuerst der Übertragung der Adressen an die Kartendienste zustimmen.";return}
- if(!g.venue_route_address){$("venue-check-status").textContent="Bitte zuerst die Spielstätte bestätigen.";return}
+ if(!g?.coach_id){$("venue-route-status").textContent="Bitte zuerst einen Coach zuordnen.";return}
+ if(!g.venue_route_address){$("venue-route-status").textContent="Bitte zuerst die Spielstätte bestätigen.";return}
+ if(!hasRouteConsent()&&!confirm("Für diese Fahrtstrecke werden die Wohnadresse des Coaches und die bestätigte Spielstätte an Kartendienste übertragen. Möchtest du die Route berechnen?"))return;
  if(venueRouteBusy)return;
  const key=g.game_key,coachId=String(g.coach_id),target=g.venue_route_address;
  venueRouteBusy=true;
- const button=$("venue-route-calc");button.disabled=true;$("venue-check-status").textContent="Fahrtstrecke wird automatisch berechnet …";
+ const button=$("venue-route-calc");button.disabled=true;$("venue-route-status").textContent="Fahrtstrecke wird berechnet …";
  try{
   const {data:{session}}=await sb.auth.getSession();if(!session?.access_token)throw Error("Bitte erneut anmelden.");
   const response=await fetch("/api/coach-route",{method:"POST",headers:{"content-type":"application/json",Authorization:"Bearer "+session.access_token},body:JSON.stringify({gameKey:key,coachId})});
   const data=await response.json();if(!response.ok)throw Error(data.error||"Routenberechnung fehlgeschlagen.");
-  if(venueGame!==g||String(g.coach_id)!==coachId||g.venue_route_address!==target){$("venue-check-status").textContent="Spiel oder Coach wurde zwischenzeitlich geändert. Bitte erneut berechnen.";return}
+  if(venueGame!==g||String(g.coach_id)!==coachId||g.venue_route_address!==target){$("venue-route-status").textContent="Spiel oder Coach wurde zwischenzeitlich geändert. Bitte erneut berechnen.";return}
   const routes=Array.isArray(data.routeOptions)&&data.routeOptions.length?data.routeOptions:[{id:1,oneWayKm:data.oneWayKm,roundTripKm:data.roundTripKm}];
   const mapUrl="https://www.google.com/maps/dir/?api=1&origin="+encodeURIComponent(data.origin)+"&destination="+encodeURIComponent(data.destination)+"&travelmode=driving";
   const mapsButton=$("venue-google-maps");mapsButton.hidden=false;mapsButton.onclick=()=>window.open(mapUrl,"_blank","noopener,noreferrer");
@@ -559,8 +559,8 @@ async function calculateConfirmedVenueRoute(g){
   if(!confirm(selected.oneWayKm+" km einfach / "+selected.roundTripKm+" km gesamt als geprüft übernehmen?"))return;
   const patch={planned_one_way_km:selected.oneWayKm,route_origin:data.origin,route_destination:data.destination,route_checked_at:new Date().toISOString(),kilometers_text:String(selected.roundTripKm),kilometers_source:selected.manual?"manual":"route"};
   Object.assign(g,await updateGame(userId,key,patch));await recordRouteAttempt(g,"success");render();
-  $("venue-check-status").textContent="Route bestätigt: "+selected.oneWayKm+" km einfach / "+selected.roundTripKm+" km hin und zurück."+(patch.kilometers_text===undefined?" Manuell eingetragene Kilometer bleiben unverändert.":"");
- }catch(e){await recordRouteAttempt(g,"failed",e.message);render();$("venue-check-status").textContent="Routenberechnung fehlgeschlagen: "+e.message}
+  $("venue-route-status").textContent="Route bestätigt: "+selected.oneWayKm+" km einfach / "+selected.roundTripKm+" km hin und zurück."+(patch.kilometers_text===undefined?" Manuell eingetragene Kilometer bleiben unverändert.":"");
+ }catch(e){await recordRouteAttempt(g,"failed",e.message);render();$("venue-route-status").textContent="Routenberechnung fehlgeschlagen: "+e.message}
  finally{venueRouteBusy=false;button.disabled=!g.coach_id}
 }
 let batchRouteRunning=false,batchQueue=[],batchTotal=0,batchDone=0;
@@ -596,22 +596,15 @@ async function reviewNextRoute(){
  $("venue-check-query").value=g.venue_route_address||g.venue||"";
  $("venue-check-consent").checked=true;
  $("venue-check-results").replaceChildren();
- $("venue-check-status").textContent="Automatische Streckenprüfung "+batchDone+"/"+batchTotal;
+ $("venue-check-status").textContent="Spielstätte bestätigt: "+g.venue_route_address;
+ $("venue-route-status").textContent="Streckenprüfung "+batchDone+"/"+batchTotal;$("venue-google-maps").hidden=true;
  $("venue-route-calc").disabled=false;
  venueDialog.showModal();
  await calculateConfirmedVenueRoute(g);
 }
 let venueRouteBusy=false;
 $("venue-route-calc").addEventListener("click",()=>{void calculateConfirmedVenueRoute(venueGame)});
-$("venue-check-consent").addEventListener("change",async()=>{
- if(venueGame&&$("venue-check-consent").checked!==hasRouteConsent())await saveRouteConsent($("venue-check-consent").checked);
- const g=venueGame;if(!g||!$("venue-check-consent").checked||!g.coach_id||g.route_checked_at)return;
- try{
-  const {data,error}=await sb.from("portal_confirmed_venues").select("verified_address").eq("owner_id",userId).eq("venue_name",String(g.venue||"").trim()).maybeSingle();
-  if(error)throw error;
-  if(data?.verified_address===g.venue_route_address)void calculateConfirmedVenueRoute(g);
- }catch(e){$("venue-check-status").textContent="Spielstättenstatus konnte nicht geprüft werden: "+e.message}
-});
+$("start-route-review").addEventListener("click",()=>void startRouteReview());
 
 async function editGameDate(g){
  const next=prompt("Neues Spieldatum eingeben (JJJJ-MM-TT):",g.match_date||"");
@@ -1003,7 +996,7 @@ function renderRouteOverview(){
   const detail=document.createElement("div");detail.className="small";detail.textContent=(g.venue||"Spielstätte fehlt")+(g.venue_route_address?" · "+g.venue_route_address:"")+(g.coach_name?" · Coach: "+g.coach_name:" · Kein Coach zugeordnet");item.append(detail);
   if(routeStatus(g)==="failed"){const attempt=routeAttempts.find(x=>x.game_key===g.game_key);if(attempt?.error_message){const error=document.createElement("p");error.className="small";error.textContent="Letzter Fehler: "+attempt.error_message;item.append(error)}}
   const actions=document.createElement("div");actions.className="venue-route-issue-actions";
-  const venueButton=document.createElement("button");venueButton.type="button";venueButton.textContent=routeStatus(g)==="venue"?"Spielstätte prüfen":"Route prüfen / erneut berechnen";venueButton.addEventListener("click",()=>{openVenueCheck(g);if(routeStatus(g)!=="venue"&&hasRouteConsent()&&g.coach_id&&g.venue_route_address)setTimeout(()=>void calculateConfirmedVenueRoute(g),0)});actions.append(venueButton);
+  const venueButton=document.createElement("button");venueButton.type="button";venueButton.textContent=routeStatus(g)==="venue"?"Spielstätte prüfen":"Route prüfen / erneut berechnen";venueButton.addEventListener("click",()=>{openVenueCheck(g);if(routeStatus(g)!=="venue"&&g.coach_id&&g.venue_route_address)setTimeout(()=>void calculateConfirmedVenueRoute(g),0)});actions.append(venueButton);
   if(!g.coach_id){const coachButton=document.createElement("button");coachButton.type="button";coachButton.textContent="Spiel bearbeiten / Coach zuordnen";coachButton.addEventListener("click",()=>editGame(g));actions.append(coachButton)}
   item.append(actions);list.append(item);
  }
@@ -1250,6 +1243,6 @@ try{
  refreshCoachFilter();
  games=await syncGames(userId);docs=await syncObservations(userId);void loadDispatchHistory().then(()=>render()).catch(e=>console.warn("Versandhistorie:",e));await loadJsonGameKeys(profile?.role==="admin");await reconcileConfirmedVenues();await loadRouteAttempts();
  if(await associateUniqueObservations(userId,games,docs))games=await syncGames(userId);
- render();void startRouteReview()
+ render()
 }catch(error){status.textContent="Laden fehlgeschlagen: "+error.message}
 </script><script type="module" src="/portal-ui.js"></script></body></html>
