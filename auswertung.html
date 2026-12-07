@@ -89,6 +89,16 @@ td,th{padding:13px;border-bottom:1px solid #e4e8ee;text-align:left}tr:last-child
 #overview td:nth-child(n+9):nth-child(-n+14),#overview th:nth-child(n+9):nth-child(-n+14){text-align:right}
 #overview .total-money{font-weight:700;white-space:nowrap}
 
+
+.expense-panel{border:1px solid #c7d5e3;border-radius:10px;background:#f8fafc;padding:15px;margin:18px 0}
+.expense-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px;align-items:start}
+.expense-panel input,.expense-panel textarea{display:block;width:100%;font:inherit;padding:9px;border:1px solid #b5c4d3;border-radius:6px;box-sizing:border-box;background:white}
+.expense-panel label{display:block;font-weight:600}.expense-panel textarea{margin:5px 0 12px}
+.expense-actions{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.expense-actions button:disabled{opacity:.5;cursor:not-allowed}
+.expense-state{display:inline-block;font-size:13px;font-weight:700;padding:4px 8px;border-radius:6px;margin:6px 0;background:#e8edf3;color:#4b5563;white-space:normal}
+.expense-state.ok{background:#d9f3e4;color:#166534}.expense-state.bad{background:#fde8e8;color:#a32020}.expense-state.done{background:#dbeafe;color:#1e40af}
+.expense-panel summary{cursor:pointer;font-weight:650;padding:10px 0}.expense-line{border-top:1px solid #dce5ee;padding:12px 0}
+.expense-line input{margin-top:4px}.expense-line .hint{margin:4px 0}
 </style><style id="portal-menu-initial-gate">nav[aria-label="Hauptmenü"]{opacity:0!important;pointer-events:none!important}body.portal-menu-ready nav[aria-label="Hauptmenü"]{opacity:1!important;pointer-events:auto!important}</style></head><body>
 <header><h1>Coachingportal MSP</h1></header>
 <div class="shell"><nav aria-label="Hauptmenü"><strong>Menü</strong>
@@ -136,6 +146,7 @@ td,th{padding:13px;border-bottom:1px solid #e4e8ee;text-align:left}tr:last-child
 <thead><tr><th>Coach</th><th>Spiele im Zeitraum</th><th>Zukunft geplant</th><th>Km im Zeitraum</th><th>Km Zukunft geplant</th><th>Spiele insgesamt</th><th>Km insgesamt</th><th>Gesamtsumme im Zeitraum</th><th>Gesamtsumme Zukunft (geplant)</th><th>Gesamtsumme insgesamt</th></tr></thead>
 <tbody><tr><td id="coach-name"></td><td id="game-count"></td><td id="planned-count"></td><td id="km-total"></td><td id="planned-km-total"></td><td id="overall-game-count"></td><td id="overall-km-total"></td><td id="period-money-total"></td><td id="future-money-total"></td><td id="overall-money-total"></td></tr></tbody></table></div>
 <p><button id="export-excel" type="button" disabled>Excel exportieren (.xlsx)</button></p>
+<section id="expense-review" class="expense-panel" aria-label="Abrechnungskontrolle"></section>
 <h3>Spiele im ausgewählten Zeitraum</h3>
 <div class="tablebox"><table class="details-table">
 <thead><tr><th>Datum</th><th>Coaching</th><th>Einsatzart</th><th>Km hin und zurück</th><th>Fahrtkosten</th><th>Spesen</th><th>Gesamt</th></tr></thead>
@@ -153,6 +164,7 @@ import{cloudPeople}from"/portal-people.js";
 const $=id=>document.getElementById(id);
 let games=[],coaches=[],lastResult=null,excelLibraryPromise=null,selectedCoachId=null;
 let coachScope="all",selectedCoachIds=new Set();
+let expenseOwner=null,expenseReviews=new Map(),expenseLoadError=null,expenseBusy=false;
 const berlinToday=()=>new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Berlin",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
 const today=berlinToday(),year=Number(today.slice(0,4)),seasonYear=year-(today.slice(5)<"07-01"?1:0);
 const defaultFrom=seasonYear+"-07-01";
@@ -227,6 +239,108 @@ function summarize(p,from,to){
   missing:rows.filter(g=>String(g.kilometers_text||"").trim()&&distance(g.kilometers_text)===null).length,
   plannedMissing:planned.filter(g=>distance(g.kilometers_text)===null).length};
 }
+function reviewKey(id,from,to){return JSON.stringify([String(id),from,to])}
+function reviewRecord(id,from,to){return expenseReviews.get(reviewKey(id,from,to))}
+function reviewCents(value){return Math.round(value*100)}
+function parseReviewNumber(value){const raw=String(value??"").trim();if(!raw)return null;if(!/^\d+(?:[,.]\d{1,2})?$/.test(raw))return NaN;const n=Math.round(Number(raw.replace(",","."))*100);return Number.isSafeInteger(n)&&n<=100000000?n:NaN}
+function reviewSnapshot(item){return JSON.stringify(item.games.map(g=>{const m=gameCompensation(g);return [String(g.game_key),m.km,m.mileage,m.fee,g.match_date]}).sort((a,b)=>a[0].localeCompare(b[0])))}
+function reviewState(item,record){
+ if(!record)return ["Noch nicht eingegangen",""];
+ const totals=compensationTotals(item).period;
+ if(record.source_snapshot!==reviewSnapshot(item))return ["Sollwerte geändert – erneut prüfen","bad"];
+ if(totals.missing)return ["Kilometer fehlen – Prüfung offen","bad"];
+ if(Number(record.submitted_cents)!==reviewCents(totals.total))return ["Abweichung "+money((Number(record.submitted_cents)-reviewCents(totals.total))/100),"bad"];
+ const labels={checked:"Geprüft",approved:"Freigegeben",paid:"Ausbezahlt"};
+ return record.status==="received"?["Betrag stimmt überein","ok"]:[labels[record.status]||"Eingegangen","done"];
+}
+function stateBadge(label,kind){const e=document.createElement("span");e.className="expense-state "+kind;e.textContent=label;return e}
+async function loadExpenseReviews(){
+ expenseReviews.clear();expenseLoadError=null;
+ try{
+  for(let offset=0;;offset+=500){
+   const {data,error}=await sb.from("portal_expense_reviews").select("*").eq("owner_id",expenseOwner).order("coach_id").order("period_from").order("period_to").range(offset,offset+499);
+   if(error)throw error;
+   for(const r of data||[])expenseReviews.set(reviewKey(r.coach_id,r.period_from,r.period_to),r);
+   if(!data||data.length<500)break;
+  }
+ }catch(e){expenseLoadError=e.message;expenseReviews.clear()}
+}
+function renderExpenseReview(item,id){
+ const panel=$("expense-review");panel.replaceChildren();
+ const el=(tag,value,parent,cls)=>{const x=document.createElement(tag);if(value!=null)x.textContent=value;if(cls)x.className=cls;if(parent)parent.append(x);return x};
+ el("h3","Abrechnungskontrolle",panel);
+ if(expenseLoadError||!expenseOwner){el("p","Abrechnungskontrolle nicht verfügbar: "+(expenseLoadError||"Kein Administratorzugriff"),panel);return}
+ const record=reviewRecord(id,item.from,item.to),totals=compensationTotals(item).period,expected=reviewCents(totals.total),snapshot=reviewSnapshot(item);
+ const stale=!!record&&record.source_snapshot!==snapshot,locked=!!record&&record.status==="paid";
+ const grid=el("div",null,panel,"expense-grid");
+ const fmt=c=>c==null?"":(Number(c)/100).toFixed(2).replace(".",",");
+ const field=(parent,title,value,editable=true)=>{
+  const label=el("label",title,parent),input=el("input",null,label);input.type="text";input.inputMode="decimal";input.placeholder="0,00";input.value=value??"";input.readOnly=!editable;return input;
+ };
+ field(grid,"Sollbetrag (Portal)",fmt(expected),false);
+ const submitted=field(grid,"Eingereichter Gesamtbetrag (€)",fmt(record?.submitted_cents),!locked);
+ const diff=field(grid,"Differenz (Eingereicht − Soll)","",false);
+ const state=stateBadge(...reviewState(item,record));panel.append(state);
+ if(stale)el("p","Die Sollwerte haben sich seit der letzten Speicherung geändert. Bitte erneut prüfen. Bei bereits erfolgter Auszahlung ist eine gesonderte Klärung erforderlich.",panel,"hint");
+ if(totals.missing)el("p","Fehlende Kilometer: Der Sollbetrag ist unvollständig. Freigabe erst nach Ergänzung möglich.",panel,"hint");
+ const noteLabel=el("label","Bemerkung",panel),note=el("textarea",null,noteLabel);note.rows=2;note.maxLength=4000;note.value=record?.note||"";note.readOnly=locked;
+ const details=el("details",null,panel);el("summary","Einzelpositionen prüfen (optional)",details);
+ el("p","Nur bei Bedarf die gemeldeten Werte eingeben. Leere Felder werden nicht bewertet.",details,"hint");
+ const lines=[];
+ for(const game of item.games){
+  const m=gameCompensation(game),key=String(game.game_key),saved=record?.line_items?.[key]||{};
+  const line=el("div",null,details,"expense-line");
+  el("strong",[dateDE(game.match_date),[game.home,game.away].filter(Boolean).join(" – ")].filter(Boolean).join(" · "),line);
+  el("p","Soll: "+(m.km==null?"km fehlen":labelKm(m.km))+" · Fahrtkosten "+(m.mileage==null?"offen":money(m.mileage))+" · Spesen "+money(m.fee),line,"hint");
+  const g=el("div",null,line,"expense-grid");
+  const fields=[field(g,"Gemeldete Kilometer",fmt(saved.km100),!locked),field(g,"Gemeldete Fahrtkosten (€)",fmt(saved.mileage_cents),!locked),field(g,"Gemeldete Spesen (€)",fmt(saved.fee_cents),!locked)];
+  const compare=el("p","",line,"hint");
+  lines.push({key,fields,compare,expected:[m.km==null?null:reviewCents(m.km),m.mileage==null?null:reviewCents(m.mileage),reviewCents(m.fee)]});
+ }
+ if(!lines.length)el("p","Keine Einsätze im gewählten Zeitraum.",details,"hint");
+ const actions=el("div",null,panel,"expense-actions"),msg=el("p","",panel,"hint");msg.setAttribute("role","status");
+ const buttons=[["received","Speichern"],["checked","Als geprüft markieren"],["approved","Freigeben"],["paid","Als ausbezahlt markieren"]].map(([status,label])=>{const b=el("button",label,actions);b.type="button";return {status,b}});
+ function values(){
+  const amount=parseReviewNumber(submitted.value),entries=Object.create(null);let invalid=Number.isNaN(amount),mismatch=false;
+  for(const line of lines){
+   const vals=line.fields.map(x=>parseReviewNumber(x.value));if(vals.some(Number.isNaN))invalid=true;
+   const diffs=vals.map((v,i)=>v===null||Number.isNaN(v)?null:line.expected[i]===null?"Soll fehlt":v-line.expected[i]);
+   const bad=diffs.some(v=>v!==null&&v!==0);mismatch||=bad;
+   const names=["km","Fahrtkosten","Spesen"];
+   line.compare.textContent=diffs.map((v,i)=>v===null?"":names[i]+": "+(v==="Soll fehlt"?v:v===0?"stimmt":i===0?(v/100).toLocaleString("de-DE")+" km":money(v/100))).filter(Boolean).join(" · ");
+   line.compare.style.color=bad?"#a32020":"#166534";
+   if(vals.some(v=>v!==null))entries[line.key]={km100:vals[0],mileage_cents:vals[1],fee_cents:vals[2]};
+  }
+  return {amount,entries,invalid,mismatch};
+ }
+ function refresh(){
+  const v=values(),match=v.amount!==null&&!v.invalid&&v.amount===expected&&!totals.missing&&!v.mismatch;
+  diff.value=v.amount===null||v.invalid?"":fmt(v.amount-expected);
+  const same=record&&!stale&&v.amount===Number(record.submitted_cents)&&note.value===record.note&&JSON.stringify(v.entries)===JSON.stringify(Object.fromEntries(Object.entries(record.line_items||{}).map(([k,o])=>[k,{km100:o.km100,mileage_cents:o.mileage_cents,fee_cents:o.fee_cents}])));
+  const stage=same?record.status:"received";
+  let display=locked?reviewState(item,record):v.amount===null?["Noch nicht eingegangen",""]:v.invalid?["Ungültige Eingabe","bad"]:totals.missing?["Soll unvollständig","bad"]:v.amount!==expected?["Abweichung "+money((v.amount-expected)/100),"bad"]:v.mismatch?["Einzelpositionen weichen ab","bad"]:same&&stage!=="received"?reviewState(item,record):["Betrag stimmt überein","ok"];
+  state.textContent=display[0];state.className="expense-state "+display[1];
+  for(const {status,b} of buttons)b.disabled=expenseBusy||locked||v.invalid||v.amount===null||(status!=="received"&&!match)||(status==="approved"&&stage!=="checked")||(status==="paid"&&stage!=="approved");
+ }
+ async function save(status){
+  refresh();if(buttons.find(x=>x.status===status).b.disabled)return;
+  const v=values();
+  if(status==="paid"&&!confirm("Auszahlung als erfolgt markieren? Es wird keine Überweisung ausgelöst."))return;
+  expenseBusy=true;refresh();msg.textContent="Wird gespeichert …";
+  try{
+   const payload={owner_id:expenseOwner,coach_id:String(id),period_from:item.from,period_to:item.to,submitted_cents:v.amount,expected_cents:expected,source_snapshot:snapshot,line_items:v.entries,note:note.value,status,updated_at:new Date().toISOString()};
+   const {data,error}=await sb.from("portal_expense_reviews").upsert(payload,{onConflict:"owner_id,coach_id,period_from,period_to"}).select().single();
+   if(error)throw error;
+   expenseReviews.set(reviewKey(id,item.from,item.to),data);
+   expenseBusy=false;
+   renderOverview();
+   if(selectedCoachId===id&&effectiveRange().from===item.from&&effectiveRange().to===item.to){renderExpenseReview(item,id);el("p","Gespeichert.",panel,"hint")}
+  }catch(e){expenseBusy=false;msg.textContent="Speichern fehlgeschlagen: "+e.message;refresh()}
+ }
+ for(const f of [submitted,note,...lines.flatMap(x=>x.fields)])f.addEventListener("input",refresh);
+ for(const {status,b} of buttons)b.addEventListener("click",()=>save(status));
+ refresh();
+}
 function clearDetails(){
  selectedCoachId=null;lastResult=null;
  $("details-result").hidden=true;
@@ -285,6 +399,7 @@ function showCoachDetails(id){
  if(!current.plannedGames.length){const tr=document.createElement("tr"),td=document.createElement("td");td.colSpan=8;td.textContent="Keine zukünftigen Spiele geplant.";tr.append(td);plannedBody.append(tr)}
  const plannedMissing=totals(current.plannedGames,"planned-totals","Gesamtsumme geplante Spiele",4);
  $("planned-note").textContent="Geplante Spiele unabhängig vom ausgewählten Zeitraum. Kilometer jeweils für Hin- und Rückfahrt. "+(plannedMissing?euroNote(plannedMissing):"Beträge sind Planwerte.");
+ renderExpenseReview(current,id);
  $("details-result").hidden=false;
  $("export-excel").disabled=false;
  renderOverview();
@@ -343,7 +458,7 @@ function renderOverview(){
   btn.setAttribute("aria-expanded",String(opened));
   btn.setAttribute("aria-controls","details-result");
   btn.addEventListener("click",()=>showCoachDetails(String(coach.id)));
-  action.append(btn);tr.append(name,totalCount,count,planned,unconfirmedCount,km,plannedKm,totalKmCell,...moneyCells,action);tbody.append(tr);
+  action.append(btn);const badge=expenseLoadError?stateBadge("Kontrolle nicht verfügbar","bad"):stateBadge(...reviewState(result,reviewRecord(coach.id,from,to)));action.append(document.createElement("br"),badge);tr.append(name,totalCount,count,planned,unconfirmedCount,km,plannedKm,totalKmCell,...moneyCells,action);tbody.append(tr);
  }
  if(!ordered.length){
   const row=document.createElement("tr"),cell=document.createElement("td");cell.colSpan=15;cell.textContent="Noch keine Coaches angelegt.";row.append(cell);tbody.append(row);
@@ -507,6 +622,7 @@ async function exportExcel(){
 $("export-excel").addEventListener("click",exportExcel);
 try{
  const{user}=await requireAdmin();
+ expenseOwner=user.id;
  const [list,gameResult]=await Promise.all([
   cloudPeople(user.id,"coach"),
   sb.from("portal_games").select("game_key,match_date,kickoff,home,away,league,coach_id,coach_name,is_test,kilometers_text,expense_type,planning_status").eq("owner_id",user.id)
@@ -519,6 +635,7 @@ try{
    coaches.push({id:String(game.coach_id),name:game.coach_name||String(game.coach_id)});
   }
  }
+ await loadExpenseReviews();
  renderOverview();
 }catch(error){
  $("status").textContent="Auswertung konnte nicht geladen werden: "+error.message;
