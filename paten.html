@@ -70,7 +70,7 @@
  .ref-game-count strong{font-size:19px}
 }
 
-/* Paten-Visitenkarte: Bild links, Name rechts, Daten darunter. */
+/* Coach-Visitenkarte: Bild links, Name rechts, Daten darunter. */
 .ref-card>summary{display:block!important;width:100%;box-sizing:border-box}
 .ref-card>summary .ref-summary-top{display:grid!important;grid-template-columns:76px minmax(0,1fr)!important;align-items:center;gap:15px;width:100%}
 .ref-card>summary .ref-card-heading{min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:6px}
@@ -93,6 +93,34 @@ if(!user){
     $("status").textContent="Nur für Administratoren freigegeben.";
   }else{
     const refs=(await loadStaff(user.id)).filter(p=>p.isPate);
+    // Wie bei den Schiedsrichtern: laufende Saison 01.07.–30.06.,
+    // vergangene Spiele getrennt von heute und zukünftigen Spielen.
+    const todayISO=new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Berlin",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
+    const year=Number(todayISO.slice(0,4)),seasonYear=year-(todayISO.slice(5)<"07-01"?1:0);
+    const seasonStart=seasonYear+"-07-01",seasonEnd=(seasonYear+1)+"-07-01";
+    const {data:coachGames,error:gamesError}=await sb.from("portal_games")
+      .select("game_key,coach_id,match_date")
+      .eq("expense_type","pateneinsatz")
+      .eq("is_test",false)
+      .eq("owner_id",user.id)
+      .gte("match_date",seasonStart)
+      .lt("match_date",seasonEnd);
+    const observationCounts=new Map(),plannedCounts=new Map();
+    if(gamesError)console.error("Paten-Spielzählung:",gamesError);
+    else{
+      const seen=new Set();
+      for(const game of coachGames||[]){
+        if(!game.coach_id||!game.match_date)continue;
+        const key=String(game.coach_id);
+        if(game.game_key){
+          const unique=key+"\u0000"+String(game.game_key);
+          if(seen.has(unique))continue;
+          seen.add(unique);
+        }
+        const bucket=game.match_date<todayISO?observationCounts:plannedCounts;
+        bucket.set(key,(bucket.get(key)||0)+1);
+      }
+    }
     const sortSelect=$("coach-sort");
     const sortKey="msp-paten-sort-mode";
     const firstName=p=>String(p.first||p.name?.trim().split(/\s+/)[0]||"").trim();
@@ -135,7 +163,12 @@ if(!user){
         let birthday="–",age="–";
         if(r.birth){const date=new Date(r.birth);if(!Number.isNaN(date.getTime())){birthday=new Intl.DateTimeFormat("de-DE",{day:"2-digit",month:"2-digit",year:"numeric",timeZone:"UTC"}).format(date);const now=new Date();const y=now.getFullYear(),m=now.getMonth(),d=now.getDate();age=String(y-date.getUTCFullYear()-(m<date.getUTCMonth()||(m===date.getUTCMonth()&&d<date.getUTCDate())?1:0))+" Jahre";}else birthday=String(r.birth);}
         addInfo(personal,"Geburtstag",birthday);addInfo(personal,"Alter",age);info.append(personal);
-        summary.append(info);card.append(summary);
+        const grades=document.createElement("section");grades.className="ref-info-group";const gradeHeading=document.createElement("h3");gradeHeading.textContent="Einsatzbereich";grades.append(gradeHeading);addInfo(grades,"Qualifikation",r.qualification);addInfo(grades,"Spielklassen",r.leagues);info.append(grades);
+        const gamesSection=document.createElement("section");gamesSection.className="ref-games-section";const gamesHeading=document.createElement("h3");gamesHeading.textContent="Spiele";gamesSection.append(gamesHeading);
+        const counts=document.createElement("div");counts.className="ref-game-counts";
+        const played=observationCounts.get(String(r.id))||0,planned=plannedCounts.get(String(r.id))||0;
+        for(const [label,value] of [["Betreut",played],["Geplant",planned],["Saison "+seasonYear+"/"+String(seasonYear+1).slice(-2),played+planned]]){const item=document.createElement("span");item.className="ref-game-count";const k=document.createElement("span");k.textContent=label;const v=document.createElement("strong");v.textContent=gamesError?"–":String(value);item.append(k,v);counts.append(item);}
+        gamesSection.append(counts);info.append(gamesSection);summary.append(info);card.append(summary);
         const contact=document.createElement("section");contact.className="ref-panel contact";const contactHeading=document.createElement("h3");contactHeading.textContent="Kontakt";contact.append(contactHeading);
         const phone=r.phoneMobile||r.phonePrivate||r.phoneBusiness||r.phone||"",mail=r.mail||r.email||"",city=r.city||"";
         for(const [label,value,prefix] of [["Telefon",phone,"tel:"],["E-Mail",mail,"mailto:"],["Wohnort",city,""]]){const field=document.createElement("div");field.className="ref-panel-field";const k=document.createElement("span");k.className="ref-panel-label";k.textContent=label;const v=document.createElement("span");v.className="ref-panel-value";if(value&&prefix){const link=document.createElement("a");link.href=prefix+(prefix==="tel:"?String(value).replace(/[^+0-9]/g,""):value);link.textContent=value;v.append(link)}else v.textContent=value||"–";field.append(k,v);contact.append(field);}
@@ -145,7 +178,8 @@ if(!user){
         for(const [label,value] of [["Straße",[r.street,r.houseNumber].filter(Boolean).join(" ")],["PLZ",r.zip],["Verein",r.club],["Schiedsrichter seit",r.since]]){if(!value)continue;const field=document.createElement("div");field.className="ref-panel-field";const k=document.createElement("span");k.className="ref-panel-label";k.textContent=label;const v=document.createElement("span");v.className="ref-panel-value";v.textContent=String(value);field.append(k,v);extra.append(field);}
         grid.append(extra);more.append(grid);
         const links=document.createElement("div");links.className="ref-quick-links";
-        const edit=document.createElement("a");edit.className="edit";edit.href="/coach-beobachter-profil.html?id="+encodeURIComponent(r.id);edit.textContent="Profil öffnen";links.append(edit);more.append(links);card.append(more);rows.append(card);
+        const gamesLink=document.createElement("a");gamesLink.className="edit";gamesLink.href="/spiele.html?filter=paten&coach="+encodeURIComponent(r.id);gamesLink.textContent="Zeig mir Spiele";links.append(gamesLink);
+        const edit=document.createElement("a");edit.className="edit";edit.href="/coach-beobachter-profil.html?id="+encodeURIComponent(r.id);edit.textContent="Profil öffnen / bearbeiten";links.append(edit);more.append(links);card.append(more);rows.append(card);
       }
       $("status").textContent=filtered.length+" von "+refs.length+" Paten angezeigt.";
     };
