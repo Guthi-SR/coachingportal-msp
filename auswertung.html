@@ -113,7 +113,7 @@ td,th{padding:13px;border-bottom:1px solid #e4e8ee;text-align:left}tr:last-child
 <label for="to">Datum bis<input id="to" type="date"></label>
 <label class="sort-field" for="overview-sort">Sortieren nach<select id="overview-sort"><option value="games">Spiele gesamt (höchste zuerst)</option><option value="first">Vorname (A–Z)</option><option value="last">Nachname (A–Z)</option><option value="status">Abrechnungsstatus (offene zuerst)</option><option value="status-reverse">Abrechnungsstatus (erledigte zuerst)</option></select></label>
 </form>
-<p class="hint">Standardzeitraum: 01.07. der laufenden Saison bis heute. Testspiele werden nicht mitgezählt.</p>
+<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:12px 0"><label for="saved-review-range" style="flex:1;min-width:220px">Gespeicherte Abrechnungszeiträume<select id="saved-review-range" disabled style="display:block;width:100%;margin-top:5px"><option value="">Zeitraum auswählen …</option></select></label><button type="button" class="secondary" id="current-season-range">Laufende Saison bis heute</button></div><p class="hint" id="review-range-hint">Der gewählte Zeitraum bleibt beim nächsten Öffnen erhalten. Gespeicherte Prüfungen gehören zum exakten Abrechnungszeitraum. Testspiele werden nicht mitgezählt.</p>
 <p id="status" role="status" aria-live="polite">Auswertung wird geladen …</p>
 </div>
 <div class="box" id="overview-box">
@@ -170,6 +170,9 @@ const berlinToday=()=>new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Berlin",
 const today=berlinToday(),year=Number(today.slice(0,4)),seasonYear=year-(today.slice(5)<"07-01"?1:0);
 const defaultFrom=seasonYear+"-07-01";
 $("from").value=defaultFrom;$("to").value=today;
+ let rangeManuallyChosen=false;
+ const rangeStorageKey=()=>"msp-expense-review-range-"+expenseOwner;
+ function saveRangePreference(){if(!expenseOwner)return;const {from,to}=effectiveRange();if(from>to)return;try{localStorage.setItem(rangeStorageKey(),JSON.stringify({from,to}));}catch{}}
 function displayName(p){return String(p?.name||[p?.first,p?.last].filter(Boolean).join(" ")||"").trim()}
 function firstName(p){return String(p?.first||displayName(p).split(/\s+/)[0]||"").trim()}
 function lastName(p){return String(p?.last||displayName(p).split(/\s+/).at(-1)||"").trim()}
@@ -263,6 +266,32 @@ function summarize(p,from,to){
 }
 function reviewKey(id,from,to){return JSON.stringify([String(id),from,to])}
 function reviewRecord(id,from,to){return expenseReviews.get(reviewKey(id,from,to))}
+ function savedReviewRanges(){
+  const ranges=new Map();
+  for(const record of expenseReviews.values()){
+   const from=record.period_from,to=record.period_to,key=JSON.stringify([from,to]);
+   if(!ranges.has(key))ranges.set(key,{from,to,key,count:0,updated:""});
+   const range=ranges.get(key);range.count++;if(String(record.updated_at||"")>range.updated)range.updated=String(record.updated_at||"");
+  }
+  return [...ranges.values()].sort((a,b)=>b.updated.localeCompare(a.updated)||b.to.localeCompare(a.to)||b.from.localeCompare(a.from));
+ }
+ function syncReviewRanges(){
+  const select=$("saved-review-range"),ranges=savedReviewRanges(),{from,to}=effectiveRange(),key=JSON.stringify([from,to]);
+  select.replaceChildren(new Option("Zeitraum auswählen …",""));
+  for(const r of ranges)select.add(new Option(dateDE(r.from)+" – "+dateDE(r.to)+" ("+r.count+" Prüfungen)",r.key));
+  const current=ranges.find(r=>r.key===key);select.value=current?key:"";select.disabled=!!expenseLoadError||!ranges.length;
+  $("review-range-hint").textContent=expenseLoadError?"Gespeicherte Prüfungen konnten nicht geladen werden: "+expenseLoadError:current?current.count+" gespeicherte Abrechnungsprüfungen in diesem Zeitraum. Die Zeitraumwahl bleibt gespeichert.":ranges.length?"Für diesen exakten Zeitraum gibt es keine gespeicherten Prüfungen. Wähle oben einen gespeicherten Abrechnungszeitraum aus, um bisherige Eingaben zu sehen.":"Noch keine gespeicherten Prüfungen. Der gewählte Zeitraum bleibt beim nächsten Öffnen erhalten.";
+ }
+ function restoreReviewRange(){
+  if(rangeManuallyChosen){saveRangePreference();return;}
+  let saved=null;try{saved=JSON.parse(localStorage.getItem(rangeStorageKey())||"null");}catch{}
+  const valid=saved&&/^\d{4}-\d{2}-\d{2}$/.test(saved.from)&&/^\d{4}-\d{2}-\d{2}$/.test(saved.to)&&saved.from<=saved.to;
+  const latest=savedReviewRanges().find(r=>r.from>=defaultFrom&&r.to<=today);
+  const choice=valid?saved:latest;
+  if(choice){$("from").value=choice.from;$("to").value=choice.to;}
+  if(!expenseLoadError)saveRangePreference();
+ }
+ function chooseReviewRange(from,to){rangeManuallyChosen=true;$("from").value=from;$("to").value=to;saveRangePreference();clearDetails();renderOverview();}
 function reviewCents(value){return Math.round(value*100)}
 function parseReviewNumber(value){const raw=String(value??"").trim();if(!raw)return null;if(!/^\d+(?:[,.]\d{1,2})?$/.test(raw))return NaN;const n=Math.round(Number(raw.replace(",","."))*100);return Number.isSafeInteger(n)&&n<=100000000?n:NaN}
 function reviewSnapshot(item){return JSON.stringify(item.games.map(g=>{const m=gameCompensation(g);return [String(g.game_key),m.km,m.mileage,m.fee,g.match_date]}).sort((a,b)=>a[0].localeCompare(b[0])))}
@@ -376,6 +405,7 @@ function renderExpenseReview(item,id){
    const {data,error}=await sb.from("portal_expense_reviews").upsert(payload,{onConflict:"owner_id,coach_id,period_from,period_to"}).select().single();
    if(error)throw error;
    expenseReviews.set(reviewKey(id,item.from,item.to),data);
+    saveRangePreference();
    expenseBusy=false;
    renderOverview();
    if(selectedCoachId===id&&effectiveRange().from===item.from&&effectiveRange().to===item.to){renderExpenseReview(item,id);el("p",undoCheck?"Prüfung zurückgesetzt. Abrechnung ist wieder offen.":"Gespeichert.",panel,"hint")}
@@ -450,6 +480,7 @@ function showCoachDetails(id){
  $("details-result").scrollIntoView({behavior:"smooth",block:"start"});
 }
 function renderOverview(){
+  syncReviewRanges();
  const {from,to}=effectiveRange();
  if(from>to){
   $("status").textContent="Das Enddatum muss am oder nach dem Anfangsdatum liegen.";
@@ -521,11 +552,15 @@ $("search-form").addEventListener("submit",e=>e.preventDefault());
 $("overview-sort").addEventListener("change",renderOverview);
 $("overview-status-sort").addEventListener("click",()=>{const select=$("overview-sort");select.value=select.value==="status"?"status-reverse":"status";renderOverview()});
 for(const id of ["from","to"])$(id).addEventListener("change",()=>{
+  rangeManuallyChosen=true;
  if(!$(id).value)$(id).value=id==="from"?defaultFrom:berlinToday();
+  saveRangePreference();
  clearDetails();renderOverview();
 });
 
-function getBatchCoaches(){
+$("saved-review-range").addEventListener("change",()=>{const r=savedReviewRanges().find(r=>r.key===$("saved-review-range").value);if(r)chooseReviewRange(r.from,r.to);});
+ $("current-season-range").addEventListener("click",()=>chooseReviewRange(defaultFrom,berlinToday()));
+ function getBatchCoaches(){
  const {from,to}=effectiveRange();
  return [...coaches].filter(p=>coachScope==="all"||(coachScope==="played"?matchingGames(p,from,to).length>0:selectedCoachIds.has(String(p.id)))).sort(compareNames);
 }
@@ -688,6 +723,7 @@ try{
   }
  }
  await loadExpenseReviews();
+  restoreReviewRange();
  renderOverview();
 }catch(error){
  $("status").textContent="Auswertung konnte nicht geladen werden: "+error.message;
