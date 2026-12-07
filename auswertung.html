@@ -117,14 +117,14 @@ td,th{padding:13px;border-bottom:1px solid #e4e8ee;text-align:left}tr:last-child
 <p id="status" role="status" aria-live="polite">Auswertung wird geladen …</p>
 </div>
 <div class="box" id="overview-box">
-<div class="overview-heading"><h3>Alle Coaches</h3><span id="overview-total" class="hint"></span></div>
+<div class="overview-heading"><h3 id="coach-overview-heading">Coaches mit Spielen im Zeitraum</h3><span id="overview-total" class="hint"></span></div>
 <div class="coach-batch-selection">
  <div class="coach-batch-tools" role="group" aria-label="Coaches für Excel-Auswertung auswählen">
-  <label><input type="radio" name="coach-scope" value="all" checked> Alle Coaches</label>
-  <label><input type="radio" name="coach-scope" value="played"> Nur Coaches mit Spielen im Zeitraum</label>
+  <label><input type="radio" name="coach-scope" value="all"> Alle Coaches</label>
+  <label><input type="radio" name="coach-scope" value="played" checked> Nur Coaches mit Spielen im Zeitraum</label>
   <label><input type="radio" name="coach-scope" value="selected"> Einzelne oder mehrere Coaches</label>
  </div>
- <p class="hint" id="coach-selection-hint">Alle Coaches werden in die gemeinsame Excel-Datei übernommen.</p>
+ <p class="hint" id="coach-selection-hint">Nur Coaches mit mindestens einem Spiel im gewählten Zeitraum werden angezeigt und ausgewählt.</p>
  <div class="coach-batch-actions">
   <button type="button" id="export-coaches" disabled>Auswahl als Excel exportieren (.xlsx)</button>
   <button type="button" id="copy-coach-emails" class="secondary" disabled>E-Mail-Adressen kopieren</button>
@@ -164,7 +164,7 @@ import{requireAdmin,sb,dateDE}from"/portal-workflow.js";
 import{cloudPeople}from"/portal-people.js";
 const $=id=>document.getElementById(id);
 let games=[],coaches=[],lastResult=null,excelLibraryPromise=null,selectedCoachId=null;
-let coachScope="all",selectedCoachIds=new Set();
+let coachScope="played",selectedCoachIds=new Set();
 let expenseOwner=null,expenseReviews=new Map(),expenseLoadError=null,expenseBusy=false;
 const berlinToday=()=>new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Berlin",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
 const today=berlinToday(),year=Number(today.slice(0,4)),seasonYear=year-(today.slice(5)<"07-01"?1:0);
@@ -459,7 +459,9 @@ function renderOverview(){
  $("range-label").textContent=dateDE(from)+" – "+dateDE(to);
  const tbody=$("overview-rows");tbody.replaceChildren();
  const mode=$("overview-sort").value;
- const ordered=sortOverviewRows(coachRows(coaches,from,to),mode,from,to);
+ const ordered=sortOverviewRows(coachRows(coachScope==="played"?getBatchCoaches():coaches,from,to),mode,from,to);
+ $("coach-overview-heading").textContent=coachScope==="played"?"Coaches mit Spielen im Zeitraum":"Alle Coaches";
+ if(selectedCoachId&&!ordered.some(item=>String(item.person.id)===selectedCoachId))clearDetails();
  const statusSort=mode==="status"||mode==="status-reverse";
  $("overview-status-header").setAttribute("aria-sort",statusSort?(mode==="status"?"ascending":"descending"):"none");
  $("overview-status-sort").textContent=statusSort?(mode==="status"?"Status ↑":"Status ↓"):"Status sortieren";
@@ -509,7 +511,7 @@ function renderOverview(){
   action.append(btn);const badge=expenseLoadError?stateBadge("Kontrolle nicht verfügbar","bad"):stateBadge(...reviewState(result,reviewRecord(coach.id,from,to)));action.append(document.createElement("br"),badge);tr.append(name,totalCount,count,planned,unconfirmedCount,km,plannedKm,totalKmCell,...moneyCells,action);tbody.append(tr);
  }
  if(!ordered.length){
-  const row=document.createElement("tr"),cell=document.createElement("td");cell.colSpan=15;cell.textContent="Noch keine Coaches angelegt.";row.append(cell);tbody.append(row);
+  const row=document.createElement("tr"),cell=document.createElement("td");cell.colSpan=15;cell.textContent=coachScope==="played"?"Keine Coaches mit Spielen im gewählten Zeitraum.":"Noch keine Coaches angelegt.";row.append(cell);tbody.append(row);
  }
  $("overview-total").textContent=ordered.length+" Coaches · "+totalGames+" Spiele im Zeitraum · "+games.filter(g=>g.observation_type!=="bezirk"&&!g.is_test&&g.match_date>today).length+" geplante Spiele insgesamt · "+labelKm(totalKm);
  updateCoachExportStatus();
@@ -533,8 +535,8 @@ function updateCoachExportStatus(){
  $("copy-coach-emails").disabled=from>to||!list.length;
  $("coach-selection-count").textContent=list.length+" von "+coaches.length+" Coaches ausgewählt";
  $("coach-selection-hint").textContent=coachScope==="all"
-  ?"Alle Coaches werden in die gemeinsame Excel-Datei übernommen."
-  :coachScope==="played"?"Nur Coaches mit mindestens einem Spiel im gewählten Zeitraum werden ausgewählt."
+  ?"Alle Coaches werden angezeigt und in die gemeinsame Excel-Datei übernommen."
+  :coachScope==="played"?"Nur Coaches mit mindestens einem Spiel im gewählten Zeitraum werden angezeigt und ausgewählt."
   :"Hake in der Liste einen oder mehrere Coaches an. Nur diese werden exportiert.";
 }
 for(const mode of document.querySelectorAll('input[name="coach-scope"]')){
