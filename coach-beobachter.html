@@ -154,6 +154,7 @@ if(!user){
         if(r.status){const badge=document.createElement("span");const active=String(r.status).toLowerCase()!=="inaktiv";badge.className="referee-status "+(active?"active":"inactive");badge.textContent=active?"Aktiv":"Inaktiv";line.append(badge);}
         title.append(line);if(r.isPate){const role=document.createElement("small");role.textContent="Auch Pate";title.append(role);}
         const sub=document.createElement("small");sub.className="referee-subtitle";sub.textContent=[r.club,r.city].filter(Boolean).join(" · ")||"Coach-Beobachter";title.append(sub);
+        const expenseLink=document.createElement("a");expenseLink.href="/coach-beobachter-profil.html?id="+encodeURIComponent(r.id)+"#abrechnungen";expenseLink.textContent="Abrechnungen";expenseLink.style.cssText="font-size:13px;font-weight:650;border:1px solid #b9c9d9;border-radius:7px;padding:7px 10px;text-decoration:none;background:#f6f8fb;display:inline-block";expenseLink.addEventListener("click",event=>event.stopPropagation());title.append(expenseLink);
         header.append(avatar,title);summary.append(header);
         const info=document.createElement("div");info.className="ref-summary-data";
         const addInfo=(group,label,value)=>{const row=document.createElement("div");row.className="ref-info-row";const key=document.createElement("span");key.className="ref-info-key";key.textContent=label;const val=document.createElement("strong");val.className="ref-info-value";val.textContent=value==null||value===""?"–":String(value);row.append(key,val);group.append(row);};
