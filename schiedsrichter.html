@@ -80,7 +80,7 @@
 .ref-card .coach-card-title .referee-status.group-category{background:var(--group-light);color:var(--group-text);border-color:var(--group-color)}
 .ref-card .coach-card-title .referee-status.ewk{background:#fee2e2;color:#991b1b;border-color:#fca5a5}
 .ref-card.group-talent.ewk-candidate{border-inline-start-color:transparent;background-image:linear-gradient(#f9fbfd,#f9fbfd),linear-gradient(180deg,#1d4ed8,#6536a0 50%,#b91c1c);background-origin:padding-box,border-box;background-clip:padding-box,border-box}
-.ref-card .coach-card-title .referee-status.candidate{background:linear-gradient(110deg,#1d4ed8,#6536a0 50%,#b91c1c);color:#fff;border-color:transparent;white-space:normal}</style><p id="ref-category-hint" style="color:#536b80;font-size:14px"></p><p id="status">Zugriff wird geprüft …</p><div class="ref-sort"><label for="referee-sort">Alphabetisch sortieren nach:</label><select id="referee-sort" aria-label="Schiedsrichter sortieren"><option value="last">Nachname (A–Z)</option><option value="first">Vorname (A–Z)</option></select></div><label for="ref-search">Schiedsrichter suchen</label><input id="ref-search" type="search" placeholder="Name eingeben …" autocomplete="off" style="display:block;width:100%;box-sizing:border-box;padding:12px;font:inherit;border:1px solid #b9c8d7;border-radius:9px;margin:8px 0 14px"><label style="display:flex;align-items:center;gap:9px;margin:0 0 16px;cursor:pointer;font-weight:600"><input id="hide-inactive" type="checkbox" checked style="width:18px;height:18px;accent-color:#142b46"> Inaktive ausblenden</label><div id="rows" class="ref-cards"></div><p id="hint" hidden>Neue Schiedsrichter kannst du unter „Schiedsrichterverwaltung“ erfassen.</p></section></main></div></div><script type="module">
+.ref-card .coach-card-title .referee-status.candidate{background:linear-gradient(110deg,#1d4ed8,#6536a0 50%,#b91c1c);color:#fff;border-color:transparent;white-space:normal}</style><p id="ref-category-hint" style="color:#536b80;font-size:14px"></p><p id="status">Zugriff wird geprüft …</p><div class="ref-sort"><label for="referee-sort">Alphabetisch sortieren nach:</label><select id="referee-sort" aria-label="Schiedsrichter sortieren"><option value="last">Nachname (A–Z)</option><option value="first">Vorname (A–Z)</option></select></div><label for="ref-search">Schiedsrichter suchen</label><input id="ref-search" type="search" placeholder="Name eingeben …" autocomplete="off" style="display:block;width:100%;box-sizing:border-box;padding:12px;font:inherit;border:1px solid #b9c8d7;border-radius:9px;margin:8px 0 14px"><label style="display:flex;align-items:center;gap:9px;margin:0 0 16px;cursor:pointer;font-weight:600"><input id="hide-inactive" type="checkbox" checked style="width:18px;height:18px;accent-color:#142b46"> Inaktive ausblenden</label><div id="newcomer-since-filter" hidden style="display:none;padding:14px;border:1px solid #bbdfc7;border-radius:10px;background:#f0fdf4;margin:0 0 16px"><strong>Schiedsrichter seit – Zeitraum</strong><div style="display:flex;flex-wrap:wrap;align-items:end;gap:12px;margin:10px 0"><label style="display:grid;gap:5px;font-weight:600">Von (Monat / Jahr)<input id="newcomer-since-from" type="month" style="font:inherit;padding:9px;border:1px solid #a6cbb2;border-radius:7px;min-height:44px;box-sizing:border-box"></label><label style="display:grid;gap:5px;font-weight:600">Bis (Monat / Jahr)<input id="newcomer-since-to" type="month" style="font:inherit;padding:9px;border:1px solid #a6cbb2;border-radius:7px;min-height:44px;box-sizing:border-box"></label><button id="newcomer-since-reset" type="button" style="font:inherit;padding:9px 14px;min-height:44px;border:1px solid #a6cbb2;border-radius:7px;color:#166534;background:white;cursor:pointer">Zeitraum zurücksetzen</button></div><p id="newcomer-since-info" role="status" style="font-size:13px;color:#365b42;margin:0">Berechnungsgrundlage: das Feld „Schiedsrichter seit“ in der Schiedsrichterverwaltung.</p></div><div id="rows" class="ref-cards"></div><p id="hint" hidden>Neue Schiedsrichter kannst du unter „Schiedsrichterverwaltung“ erfassen.</p></section></main></div></div><script type="module">
 import {cloudPeople} from "/portal-people.js";
 import {refereeBirthDetails} from "/portal-birthdate.js";
 import {createClient} from "https://esm.sh/@supabase/supabase-js@2.57.4";
@@ -108,6 +108,28 @@ if(!user){
     const seasonYear=today.getMonth()>=6?today.getFullYear():today.getFullYear()-1;
     const seasonStart=seasonYear+"-07-01",seasonEnd=(seasonYear+1)+"-07-01";
     const todayISO=[today.getFullYear(),String(today.getMonth()+1).padStart(2,"0"),String(today.getDate()).padStart(2,"0")].join("-");
+    const normalizeSince=value=>{
+      const raw=String(value||"").trim();
+      const de=raw.match(/^(\d{2})\.(\d{2})\.(\d{4})$/);
+      const iso=de?de[3]+"-"+de[2]+"-"+de[1]:raw;
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(iso))return "";
+      const parsed=new Date(iso+"T00:00:00Z");
+      return Number.isFinite(parsed.getTime())&&parsed.toISOString().slice(0,10)===iso?iso:"";
+    };
+    const sinceDuration=(since,asOf)=>{
+      if(!since||since>asOf)return "–";
+      const [y,m,d]=since.split("-").map(Number),[cy,cm,cd]=asOf.split("-").map(Number);
+      let months=(cy-y)*12+cm-m-(cd<d?1:0);
+      months=Math.max(0,months);
+      if(!months)return "Unter 1 Monat";
+      const years=Math.floor(months/12),rest=months%12;
+      return [years?years+(years===1?" Jahr":" Jahre"):"",rest?rest+(rest===1?" Monat":" Monate"):""].filter(Boolean).join(", ");
+    };
+    const matchesSince=(r,from,to)=>{
+      if(!from&&!to)return true;
+      const since=normalizeSince(r.since).slice(0,7);
+      return !!since&&(!from||since>=from)&&(!to||since<=to);
+    };
     // Supabase liefert standardmäßig höchstens 1000 Datensätze pro Anfrage.
     // Für "Gesamt" müssen auch ältere Spiele vollständig abgefragt werden.
     const allGames=[];
@@ -167,12 +189,19 @@ if(!user){
       const version=++renderVersion;
       const rows=$("rows");rows.replaceChildren();
       const group=refs.filter(r=>categoryOf(r)===category);
+      const isNewcomerView=category==="newcomer";
+      $("newcomer-since-filter").hidden=!isNewcomerView;
+      $("newcomer-since-filter").style.display=isNewcomerView?"":"none";
+      const sinceFrom=$("newcomer-since-from").value,sinceTo=$("newcomer-since-to").value;
+      const invalidSinceRange=!!(sinceFrom&&sinceTo&&sinceFrom>sinceTo);
+      const missingSince=group.filter(r=>!normalizeSince(r.since)).length;
+      $("newcomer-since-info").textContent=invalidSinceRange?"Bitte einen gültigen Zeitraum auswählen: Von darf nicht nach Bis liegen.":"Grundlage: „Schiedsrichter seit“. "+(missingSince?missingSince+" Neuling(e) ohne gültiges Eintrittsdatum werden bei aktivem Filter nicht angezeigt.":"Beide Monatsgrenzen sind einschließlich.");
       $("ref-overview-heading").textContent=categoryLabels[category];
       for(const button of document.querySelectorAll("[data-ref-category]")){const key=button.dataset.refCategory;button.textContent=categoryLabels[key]+" ("+refs.filter(r=>categoryOf(r)===key).length+")";button.setAttribute("aria-pressed",String(key===category))}
       $("ref-category-hint").textContent=category==="talent"?"Schiedsrichter ohne Neuling- und EWK-Kennzeichnung. Für Neuaufnahmen sind mindestens 12 selbst geleitete Spiele Voraussetzung. EWK-Anwärter bleiben bis zur tatsächlichen Übernahme durch den Bezirk in der Talentschmiede.":category==="ewk"?"EWK-Schiedsrichter gehören zum Bezirk. Sie werden getrennt von der Talentschmiede und den Neulingen geführt.":"Patensystem – ausschließlich Pateneinsätze. Keine automatische Aufnahme in die Talentschmiede.";
       $("ref-search").previousElementSibling.textContent=categoryLabels[category]+" suchen";
       const query=$("ref-search").value.trim().toLocaleLowerCase("de");
-      const filtered=[...group].sort(compare).filter(r=>(!$("hide-inactive").checked||r.status!=="inaktiv")&&(r.name||[r.first,r.last].filter(Boolean).join(" ")).toLocaleLowerCase("de").includes(query));
+      const filtered=[...group].sort(compare).filter(r=>(!isNewcomerView||(!invalidSinceRange&&matchesSince(r,sinceFrom,sinceTo)))&&(!$("hide-inactive").checked||r.status!=="inaktiv")&&(r.name||[r.first,r.last].filter(Boolean).join(" ")).toLocaleLowerCase("de").includes(query));
       for(const r of filtered){
         const novice=categoryOf(r)==="newcomer";const candidate=categoryOf(r)==="talent"&&yes(r.ewkCandidate);
         const name=r.name||[r.first,r.last].filter(Boolean).join(" ")||"Unbenannt";
@@ -239,7 +268,7 @@ if(!user){
         details.append(personal);
         const grades=document.createElement("section");grades.className="ref-info-group";
         const gradeLabel=document.createElement("h3");gradeLabel.textContent=novice?"Patensystem":"Einsatzbereich";grades.append(gradeLabel);
-        if(novice)addInfo(grades,"Qualifikation","Neuling");else{
+        if(novice){addInfo(grades,"Qualifikation","Neuling");const since=normalizeSince(r.since);addInfo(grades,"Schiedsrichter seit",since?since.split("-").reverse().join("."):"Nicht hinterlegt");addInfo(grades,"Dauer",sinceDuration(since,todayISO));}else{
         addInfo(grades,"Spielklasse",r.gameClass||"–");
         const assYes=r.assistantSuitable===true||r.assistantSuitable==="ja";
         const assDefined=r.assistantSuitable===true||r.assistantSuitable===false||r.assistantSuitable==="ja"||r.assistantSuitable==="nein";
@@ -480,6 +509,8 @@ if(!user){
       if(!filtered.length){const empty=document.createElement("p");empty.textContent=category==="talent"?"Keine Mitglieder sichtbar. Die Zuordnung erfolgt in der Schiedsrichterverwaltung.":"Keine Personen in dieser Ansicht sichtbar.";rows.append(empty)}
     };
     for(const button of document.querySelectorAll("[data-ref-category]"))button.addEventListener("click",()=>{category=button.dataset.refCategory;render()});
+    for(const id of ["newcomer-since-from","newcomer-since-to"])$(id).addEventListener("change",render);
+    $("newcomer-since-reset").addEventListener("click",()=>{$("newcomer-since-from").value="";$("newcomer-since-to").value="";render()});
     $("ref-search").addEventListener("input",render);
     $("hide-inactive").addEventListener("change",render);
     sortSelect.addEventListener("change",()=>{
