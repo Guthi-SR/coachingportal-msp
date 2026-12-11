@@ -97,9 +97,11 @@ body.dashboard-active .dash-page{border:0;border-radius:0;min-width:0;max-width:
  <div class="dash-top"><div><p class="dash-kicker">SRG Main-Spessart · Übersicht</p><h2>Dein Dashboard</h2><p class="dash-sub">Spiele, Beobachtungsbögen und Coaching-Aufgaben auf einen Blick</p></div><div class="dash-actions"><button id="refresh-dashboard" type="button">↻ Aktualisieren</button><button id="dashboard-logout" type="button" class="dash-logout">Abmelden</button></div></div>
  <p id="dash-loading" class="dash-message" role="status" aria-live="polite">Dashboard wird geladen …</p>
  <div id="dash-body" hidden>
+  <div class="dash-block" id="dash-period"><div class="dash-heading"><div><h3>Auswertungszeitraum</h3><p id="dash-period-label" aria-live="polite"></p></div></div><div style="display:flex;flex-wrap:wrap;gap:12px;align-items:end"><label style="margin:0">Zeitraum <select id="dash-period-mode"><option value="season">Saison</option><option value="year">Kalenderjahr</option><option value="custom">Benutzerdefiniert</option><option value="all">Gesamt</option></select></label><label id="dash-period-year-wrap" style="margin:0">Jahr / Saisonbeginn <select id="dash-period-year"></select></label><label id="dash-from-wrap" hidden style="margin:0">Von <input id="dash-from" type="date"></label><label id="dash-to-wrap" hidden style="margin:0">Bis <input id="dash-to" type="date"></label></div></div>
   <div class="dash-stats" aria-label="Kennzahlen">
    <a class="dash-stat" href="/spiele.html"><span>Spiele gesamt</span><strong id="dash-games">–</strong><small>Erfasste Coachingspiele</small></a>
-   <a class="dash-stat" href="/coach-beobachter.html"><span>Coaches</span><strong id="dash-coaches">–</strong><small>Hinterlegte Beobachter</small></a>
+   <a class="dash-stat" href="/coach-beobachter.html"><span>Coaches</span><strong id="dash-coaches">–</strong><small>Aktive Coaches · <span id="dash-coaches-used">–</span> im Zeitraum eingesetzt</small></a>
+   <a class="dash-stat" href="/paten.html"><span>Paten</span><strong id="dash-paten">–</strong><small>Aktive Paten · <span id="dash-paten-used">–</span> im Zeitraum eingesetzt</small></a>
    <a class="dash-stat" href="/beobachtungsboegen.html"><span>Beobachtungsbögen</span><strong id="dash-docs">–</strong><small>Gespeicherte PDF-Bögen</small></a>
    <a class="dash-stat" href="/spiele.html?filter=missing"><span>Eingang offen</span><strong id="dash-missing">–</strong><small>Vergangene Spiele ohne Bogeneingang</small></a>
    <a class="dash-stat" href="/beobachtungsboegen.html?status=unchecked"><span>Zur Prüfung</span><strong id="dash-review">–</strong><small>Eingegangen, noch nicht geprüft</small></a>
@@ -213,25 +215,62 @@ function showCoachMailDraft(g){
 }
 el("coach-mail-close").addEventListener("click",()=>el("coach-mail-preview").close());
 let dashboardLoadId=0;
+let dashboardUserId=null;
+const currentSeason=()=>{const d=dashboardDate();return Number(d.slice(0,4))-(d.slice(5,7)<"07"?1:0)};
+function periodOptions(){
+ const mode=el("dash-period-mode").value,select=el("dash-period-year");
+ const year=Number(dashboardDate().slice(0,4)),selected=mode==="season"?currentSeason():year;
+ select.replaceChildren();
+ for(let y=year+2;y>=1900;y--)select.add(new Option(mode==="season"?y+"/"+(y+1):String(y),String(y)));
+ select.value=String(selected);
+ el("dash-period-year-wrap").hidden=!["season","year"].includes(mode);
+ el("dash-from-wrap").hidden=el("dash-to-wrap").hidden=mode!=="custom";
+}
+function dashboardPeriod(){
+ const mode=el("dash-period-mode").value,y=Number(el("dash-period-year").value);
+ if(mode==="all")return {from:"",to:""};
+ if(mode==="season")return {from:y+"-07-01",to:(y+1)+"-06-30"};
+ if(mode==="year")return {from:y+"-01-01",to:y+"-12-31"};
+ return {from:el("dash-from").value,to:el("dash-to").value};
+}
+periodOptions();
+el("dash-from").value=currentSeason()+"-07-01";
+el("dash-to").value=(currentSeason()+1)+"-06-30";
+function changeDashboardPeriod(){
+ const {from,to}=dashboardPeriod();
+ if(el("dash-period-mode").value==="custom"&&(!from||!to||from>to)){el("dash-period-label").textContent="Bitte gültigen Zeitraum auswählen. Die bisherigen Zahlen bleiben sichtbar.";return;}
+ if(dashboardUserId)void loadDashboard(dashboardUserId);
+}
+el("dash-period-mode").addEventListener("change",()=>{periodOptions();changeDashboardPeriod()});
+for(const id of ["dash-period-year","dash-from","dash-to"])el(id).addEventListener("change",changeDashboardPeriod);
 async function loadDashboard(userId){
+ dashboardUserId=userId;
+ const {from,to}=dashboardPeriod();
+ if(el("dash-period-mode").value==="custom"&&(!from||!to||from>to))return;
+ el("dash-period-label").textContent=from?asDate(from)+" – "+asDate(to):"Alle erfassten Spiele";
  const loadId=++dashboardLoadId;
  el("dash-loading").hidden=false;
  el("dash-loading").textContent="Dashboard wird geladen …";
  el("dash-body").hidden=true;
  try{
   const [gameResult,docResult,coachResult]=await Promise.all([
-   supabase.from("portal_games").select("game_key,match_date,kickoff,home,away,referee_name,coach_name,coach_email,planning_status,pdf_id,is_test,received_at,checked_at,sent_at,sent_manual_at,review_status").eq("owner_id",userId),
+   supabase.from("portal_games").select("game_key,match_date,kickoff,home,away,referee_name,coach_id,expense_type,observation_type,coach_name,coach_email,planning_status,pdf_id,is_test,received_at,checked_at,sent_at,sent_manual_at,review_status").eq("owner_id",userId),
    supabase.from("portal_observations").select("document_id,game_key").eq("owner_id",userId),
-   supabase.from("portal_people").select("person_id").eq("owner_id",userId).eq("kind","coach").eq("staff_coach",true)
+   supabase.from("portal_people").select("person_id,staff_coach,staff_pate").eq("owner_id",userId).eq("kind","coach")
   ]);
   if(loadId!==dashboardLoadId||el("dashboard").hidden)return;
   for(const result of [gameResult,docResult,coachResult])if(result.error)throw result.error;
   const allGames=gameResult.data||[];
   const testGames=allGames.filter(g=>g.is_test);
   const testKeys=new Set(testGames.map(g=>g.game_key)),testPdfs=new Set(testGames.map(g=>g.pdf_id).filter(Boolean));
-  const games=allGames.filter(g=>!g.is_test);
-  const docs=(docResult.data||[]).filter(d=>!testKeys.has(d.game_key)&&!testPdfs.has(d.document_id));
-  const coaches=coachResult.data||[];
+  const games=allGames.filter(g=>!g.is_test&&(!from||(g.match_date&&g.match_date>=from&&g.match_date<=to)));
+  const gameKeys=new Set(games.map(g=>g.game_key));
+  const pdfIds=new Set(games.map(g=>g.pdf_id).filter(Boolean));
+  const docs=(docResult.data||[]).filter(d=>!testKeys.has(d.game_key)&&!testPdfs.has(d.document_id)&&(!from||gameKeys.has(d.game_key)||pdfIds.has(d.document_id)));
+  const staff=coachResult.data||[];
+  const coaches=staff.filter(p=>p.staff_coach===true);
+  const paten=staff.filter(p=>p.staff_pate===true);
+  const used=(people,isPate)=>{const ids=new Set(people.map(p=>String(p.person_id)));return new Set(games.filter(g=>g.coach_id&&g.observation_type!=="bezirk"&&(g.expense_type==="pateneinsatz")===isPate&&ids.has(String(g.coach_id))).map(g=>String(g.coach_id))).size;};
   const today=dashboardDate(),valid=g=>Number.isFinite(dayNumber(g.match_date));
   const past=games.filter(g=>valid(g)&&deltaDate(g.match_date,today)<0);
   const red=games.filter(g=>valid(g)&&gameSignal(g,today)==="red");
@@ -260,6 +299,9 @@ async function loadDashboard(userId){
   number("dash-plan-confirmed")(planningCounts.bestaetigt);
   number("dash-games")(games.length);
   number("dash-coaches")(coaches.length);
+  number("dash-paten")(paten.length);
+  number("dash-coaches-used")(used(coaches,false));
+  number("dash-paten-used")(used(paten,true));
   number("dash-docs")(docs.length);
   number("dash-missing")(past.filter(g=>!g.received_at).length);
   number("dash-review")(reviews.length);
