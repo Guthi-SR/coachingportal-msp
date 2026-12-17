@@ -175,7 +175,7 @@
 <label>Empfänger <input type="email" id="mail-recipient" maxlength="254" required readonly></label><div id="recipient-edit" hidden><p id="recipient-status" class="small" role="status">Du kannst die Adresse einmalig ändern. Die Schiedsrichter-Stammdaten bleiben unverändert.</p></div><label>Betreff <input id="mail-subject" required></label><label>Nachricht <textarea id="mail-body" required rows="12"></textarea></label><p class="small" id="attachment-info"></p><p class="small">Die gespeicherte E-Mail-Signatur wird automatisch eingefügt. Text und Betreff kannst du vor dem Versand ändern. <a href="/textvorlagen.html#signature-editor" target="_blank" rel="noopener noreferrer">Signatur unter Textvorlagen bearbeiten</a></p>
 <label id="test-confirm-wrap" hidden style="display:flex;gap:10px;align-items:flex-start"><input id="test-confirm" type="checkbox" style="width:19px;height:19px;flex:none"> Ich bestätige den ausdrücklich gewünschten Versand dieser TEST-E-Mail an die angezeigte Empfängeradresse.</label><p id="mail-error" role="status"></p><div class="actions"><button type="button" id="cancel-mail">Abbrechen</button><button type="submit" id="mail-submit" class="primary">E-Mail jetzt senden</button></div></form></dialog>
 <script type="module">import {cloudPeople} from "/portal-people.js";
-import{sb,requirePermission,localGames,localPeople,syncGames,syncObservations,associateUniqueObservations,updateGame,updatePlanningStatus,gameColor,dateDE,reminderBody,sendBody,sendMail}from"/portal-workflow.js";
+import{sb,requirePermission,localGames,localPeople,syncGames,syncObservations,associateUniqueObservations,updateGame,updatePlanningStatus,gameColor,dateDE,reminderBody,sendBody,sendMail,viewPdfBlob}from"/portal-workflow.js";
 const $=id=>document.getElementById(id),status=$("status");let userId="",userEmail="",isAdmin=false,savedRecipientEmail="",emailSignature="",games=[],docs=[],dispatchByGame=new Map(),jsonGameKeys=null,refs=[],coaches=[],selected=null,returningGame=null,mailKind="",gameFilter="all",refereeFilter="",coachFilter="",sortKey="date",sortDir="desc",routeAttempts=[];
 const currentIso=()=>{const t=new Date();return [t.getFullYear(),String(t.getMonth()+1).padStart(2,"0"),String(t.getDate()).padStart(2,"0")].join("-")};
 const automaticManualNote=method=>"Versandweg: "+(method==="whatsapp"?"WhatsApp":"E-Mail")+" (keine zusätzliche Notiz)";
@@ -931,6 +931,10 @@ function mobileGameCard(g){
   send.title=recipient?"PDF-Versand vorbereiten":isAdmin?"Empfängeradresse für diesen Versand eingeben":"Bitte Schiedsrichter-E-Mail in den Stammdaten ergänzen";
   send.onclick=()=>openMail(g,"bogen_versendet");
   bogenBox.append(send);
+  const whatsapp=mobileElement("button","","WhatsApp privat");
+  whatsapp.type="button";whatsapp.title="PDF über die iPhone-Teilen-Funktion an einen privaten WhatsApp-Chat übergeben";
+  whatsapp.onclick=()=>shareObservationWhatsApp(g,doc,whatsapp);
+  bogenBox.append(whatsapp);
  }
  quick.append(kmBox,bogenBox);
  const jsonBox=mobileElement("div","mobile-info");jsonBox.append(mobileElement("small","","JSON-Datei"),jsonStatusControl(g.game_key));quick.append(jsonBox);
@@ -1175,6 +1179,27 @@ function updateTestMailRecipient(){
  $("mail-error").textContent=$("mail-recipient").value?"":"Für die ausgewählte Empfängerart ist keine E-Mail-Adresse hinterlegt.";
 }
 $("test-recipient-mode").addEventListener("change",updateTestMailRecipient);
+async function shareObservationWhatsApp(g,doc,button){
+ const original=button.textContent;
+ button.disabled=true;button.textContent="PDF wird vorbereitet …";
+ try{
+  const blob=await viewPdfBlob(userId,doc.document_id);
+  if(!(blob instanceof Blob)||!blob.size)throw Error("PDF konnte nicht geladen werden.");
+  const file=new File([blob],"Coachingbogen-"+String(g.game_key||"Spiel").replace(/[^a-zA-Z0-9_-]/g,"_")+".pdf",{type:"application/pdf"});
+  const message=resolveGamePlaceholders(templateForSend("bogen_versendet")?.body?.trim()||sendBody(g),g);
+  if(!navigator.share||!navigator.canShare?.({files:[file]})){
+   throw Error("Dein Browser unterstützt das Teilen von PDF-Dateien nicht. Bitte den Bogen über „PDF ansehen“ öffnen und dort über Teilen an WhatsApp senden.");
+  }
+  try{
+   await navigator.share({files:[file],text:message,title:"Coachingbogen"});
+   status.textContent="PDF an die Teilen-Funktion übergeben. Bitte WhatsApp und Empfänger auswählen und dort senden. Ein tatsächlicher Versand ist im Portal nicht bestätigt.";
+  }catch(error){
+   if(error?.name==="AbortError"){status.textContent="Teilen abgebrochen. Es wurde kein Versand dokumentiert.";return;}
+   throw error;
+  }
+ }catch(error){status.textContent="WhatsApp-Teilen: "+(error.message||String(error));}
+ finally{button.disabled=false;button.textContent=original;}
+}
 function openMail(g,kind){
  selected=g;mailKind=kind;
  const isRef=kind==="bogen_versendet";
