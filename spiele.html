@@ -932,15 +932,9 @@ function mobileGameCard(g){
   link.href="/beobachtungsbogen-ansehen.html?pdf="+encodeURIComponent(doc.document_id);
   link.target="_blank";link.rel="noopener noreferrer";bogenBox.append(link);
  }else{bogenBox.append(mobileElement("strong","","Noch kein PDF"))}
- if(doc&&!g.is_test&&!g.sent_at&&!g.sent_manual_at){
-  const recipient=refereeSendEmail(g);
-  const send=mobileElement("button","primary",(recipient||isAdmin)?"Bogen versenden":"E-Mail fehlt");
-  send.type="button";send.disabled=!recipient&&!isAdmin;
-  send.title=recipient?"PDF-Versand vorbereiten":isAdmin?"Empfängeradresse für diesen Versand eingeben":"Bitte Schiedsrichter-E-Mail in den Stammdaten ergänzen";
-  send.onclick=()=>openMail(g,"bogen_versendet");
-  bogenBox.append(send);
+ if(doc&&!g.is_test){
+  bogenBox.append(emailObservationButton(g),communityButton(g,doc));
  }
- if(doc&&!g.is_test)bogenBox.append(communityButton(g,doc));
  quick.append(kmBox,bogenBox);
  const jsonBox=mobileElement("div","mobile-info");jsonBox.append(mobileElement("small","","JSON-Datei"),jsonStatusControl(g.game_key));quick.append(jsonBox);
  quick.append(mobileInfo("Einteilungsstatus",planningNames[g.planning_status]||"Offen"));
@@ -978,20 +972,7 @@ function mobileGameCard(g){
    selected=g;$("manual-date").value=g.sent_manual_at?String(g.sent_manual_at).slice(0,10):currentIso();
    $("manual-method").value=g.sent_manual_method||"";$("manual-note").value=displayManualNote(g);$("manual-error").textContent="";$("manual").showModal();
   };actions.append(manual);
-  if((g.sent_at||g.sent_manual_at)&&doc&&g.pdf_id){
-   const resend=mobileElement("button","primary","Erneut versenden");
-   resend.type="button";resend.disabled=!isAdmin;
-   resend.title="PDF-Beobachtungsbogen erneut per E-Mail versenden. Öffnet zuerst den Entwurf; es wird noch nichts gesendet.";
-   resend.onclick=()=>openMail(g,"bogen_versendet");
-   actions.append(resend);
-  }
   actions.append(dispatchHistory(g));
-  if(doc&&!g.sent_at&&!g.sent_manual_at){
-   const recipient=refereeSendEmail(g);
-   const send=mobileElement("button","primary",recipient?"Bogen versenden":"E-Mail fehlt");send.type="button";send.disabled=!recipient;
-   send.title=recipient?"Bogen an hinterlegte E-Mail-Adresse senden":"E-Mail-Adresse in der Schiedsrichterverwaltung ergänzen";
-   send.onclick=()=>openMail(g,"bogen_versendet");actions.append(send);
-  }
   if(canRemindCoach(g)){
    const reminder=mobileElement("button","","Coach erinnern");reminder.type="button";reminder.disabled=!g.coach_email;
    reminder.title=g.coach_email?"Erinnerung versenden":"E-Mail-Adresse beim Coach fehlt";
@@ -999,7 +980,7 @@ function mobileGameCard(g){
   }
  }else{
   actions.append(mobileElement("span","small","TEST: E-Mail-Versand nur nach ausdrücklicher Bestätigung. Keine offizielle Statistik."));
-  for(const [kind,label] of [["coach_erinnerung","Testmail Coach"],["bogen_versendet","Bogen versenden"]]){
+  for(const [kind,label] of [["coach_erinnerung","Testmail Coach"],["bogen_versendet","Test-E-Mail versenden"]]){
    const b=mobileElement("button","primary",label);b.type="button";b.disabled=kind==="bogen_versendet"&&!g.pdf_id;b.onclick=()=>openMail(g,kind);actions.append(b);
   }
  }
@@ -1127,35 +1108,22 @@ function render(){
   const manual=document.createElement("button");manual.type="button";manual.textContent=g.sent_manual_at?"Versandnotiz ändern":"Bereits versendet";manual.onclick=()=>{
    selected=g;$("manual-date").value=g.sent_manual_at?String(g.sent_manual_at).slice(0,10):currentIso();$("manual-method").value=g.sent_manual_method||"";$("manual-note").value=displayManualNote(g);$("manual-error").textContent="";$("manual").showModal()
   };sendCell.append(manual);
-  if(sent&&doc&&g.pdf_id&&!g.is_test){
-   const resend=document.createElement("button");
-   resend.type="button";resend.className="primary";resend.textContent="Erneut versenden";
-   resend.style.display="block";resend.style.marginTop="6px";
-   resend.disabled=!isAdmin;
-   resend.title="PDF-Beobachtungsbogen erneut per E-Mail versenden. Öffnet zuerst den Entwurf; es wird noch nichts gesendet.";
-   resend.onclick=()=>openMail(g,"bogen_versendet");
-   sendCell.append(resend);
+  if(doc&&!g.is_test){
+   const channels=document.createElement("div");channels.style.cssText="display:grid;gap:4px;margin:6px 0";
+   channels.append(emailObservationButton(g),communityButton(g,doc));sendCell.append(channels);
   }
   sendCell.append(dispatchHistory(g));
-  if(doc&&!sent&&!g.is_test){
-   const recipient=refereeSendEmail(g);
-   const send=document.createElement("button");send.type="button";send.className="primary";send.textContent=(recipient||isAdmin)?"Bogen versenden":"E-Mail fehlt";send.disabled=!recipient&&!isAdmin;
-   send.title=recipient?"Bogen an hinterlegte E-Mail-Adresse senden":isAdmin?"Empfängeradresse für diesen Versand eingeben":"E-Mail-Adresse in der Schiedsrichterverwaltung ergänzen";
-   send.onclick=()=>openMail(g,"bogen_versendet");sendCell.append(send);
-   if(!recipient){const info=document.createElement("small");info.textContent=isAdmin?"Empfängeradresse im Versandfenster eingeben.":"Schiedsrichter-E-Mail in den Stammdaten ergänzen.";sendCell.append(info)}
-  }
   if(canRemindCoach(g)){
    const remind=document.createElement("button");remind.type="button";remind.textContent="Erinnerung versenden";
    remind.disabled=!g.coach_email;remind.title=g.coach_email?"Erinnerung an Coach senden":"E-Mail-Adresse beim Coach fehlt";
    remind.onclick=()=>openMail(g,"coach_erinnerung");sendCell.append(remind);const history=reminderHistory(g);if(history)sendCell.append(history)
   }
   if(g.is_test){
-   for(const [kind,label] of [["coach_erinnerung","Testmail Coach"],["bogen_versendet","Bogen versenden"]]){
+   for(const [kind,label] of [["coach_erinnerung","Testmail Coach"],["bogen_versendet","Test-E-Mail versenden"]]){
     const button=document.createElement("button");button.type="button";button.className="primary";button.textContent=label;
     button.disabled=kind==="bogen_versendet"&&!g.pdf_id;button.onclick=()=>openMail(g,kind);sendCell.append(button);
    }
   }
-  if(doc&&!g.is_test)sendCell.append(communityButton(g,doc));
   row.append(sendCell);
   const actionCell=document.createElement("td"),del=document.createElement("button");
   del.type="button";del.textContent="Spiel löschen";
@@ -1186,6 +1154,15 @@ function updateTestMailRecipient(){
 }
 $("test-recipient-mode").addEventListener("change",updateTestMailRecipient);
 let waDraft=null;
+function emailObservationButton(g){
+ const previouslySent=!!(g.sent_at||g.sent_manual_at),emailSent=!!(g.sent_at||(g.sent_manual_at&&g.sent_manual_method==="email"));
+ const recipient=refereeSendEmail(g);
+ const b=document.createElement("button");b.type="button";b.className="primary";
+ b.textContent=emailSent?"E-Mail erneut versenden":"E-Mail versenden";
+ b.disabled=previouslySent?(!isAdmin||!g.pdf_id):(!recipient&&!isAdmin);
+ b.title=previouslySent&&!isAdmin?"Erneuter Versand nur durch Administratoren":previouslySent&&!g.pdf_id?"PDF-Zuordnung fehlt":(!recipient?(isAdmin?"Empfängeradresse für diesen Versand eingeben":"E-Mail-Adresse in den Stammdaten ergänzen"):"Öffnet den E-Mail-Entwurf mit PDF; es wird noch nichts gesendet.");
+ b.onclick=()=>openMail(g,"bogen_versendet");return b;
+}
 function communityButton(g,doc){
  const b=document.createElement("button");b.type="button";b.textContent="WhatsApp-Community";b.onclick=()=>openCommunityDraft(g,doc);return b;
 }
