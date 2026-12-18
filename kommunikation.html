@@ -13,24 +13,30 @@
 <div class="picked" aria-live="polite"><strong id="count">0 ausgewählt</strong><ul id="picked"></ul></div></div>
 <div class="panel"><h2>Nachricht</h2><label for="template">Textvorlage (optional)</label><select id="template"><option value="">Freier Text</option></select><p class="small">Es werden nur Textvorlagen ohne spiel- oder personenbezogene Platzhalter angeboten.</p>
 <label for="message">Nachrichtentext</label><textarea id="message" rows="9" placeholder="Deine Nachricht an die ausgewählten Personen …"></textarea>
-<div class="notice">Die Auswahl oben ist deine Empfängerliste zur Kontrolle. WhatsApp erlaubt keine automatische Zuordnung zu bestehenden Community-Untergruppen. Wähle dort die entsprechenden Gruppen bzw. Chats und bestätige den Versand selbst.</div>
+<div class="notice">Bei einem hinterlegten Gruppenlink kannst du für jede ausgewählte Person auf „WhatsApp schreiben“ klicken: Der Text wird kopiert und der Einladungslink geöffnet. In WhatsApp den Text einfügen und senden. Ohne Link nutzt du „WhatsApp öffnen“ und wählst die Empfänger dort aus.</div>
 <div class="actions"><button type="button" class="primary" id="open-wa" disabled>WhatsApp öffnen</button><button type="button" id="native-share" disabled>Text teilen</button><button type="button" id="copy" disabled>Text kopieren</button></div><p id="action-status" role="status" class="small"></p>
 </div></div></section></main></div>
 <script type="module">
 import {sb,requireAdmin} from "/portal-workflow.js";
 const $=id=>document.getElementById(id);
-let people=[],templates=[];const selected=new Set();
+let people=[],templates=[];const selected=new Set(),groupLinks=new Map();
 const normalize=s=>String(s||"").toLocaleLowerCase("de").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/ß/g,"ss");
 const visiblePeople=()=>people.filter(p=>($("role-filter").value==="all"||p.roles.includes($("role-filter").value))&&normalize(p.name).includes(normalize($("search").value.trim())));
 const selectedPeople=()=>people.filter(p=>selected.has(p.key));
 const roleLabel=p=>p.roles.map(v=>({referee:"Schiedsrichter",coach:"Coach",pate:"Pate"}[v])).join(" / ");
 function refresh(){
  $("count").textContent=selected.size+" ausgewählt";$("picked").replaceChildren();
- for(const p of selectedPeople()){const li=document.createElement("li");li.textContent=p.name+" · "+roleLabel(p);$("picked").append(li)}
+ for(const p of selectedPeople()){const li=document.createElement("li");li.textContent=p.name+" · "+roleLabel(p);const href=groupLinks.get(p.key);if(href){const b=document.createElement("button");b.type="button";b.textContent="WhatsApp schreiben";b.style.cssText="display:block;margin:4px 0 7px;min-height:36px";b.onclick=()=>openSelectedGroup(p,href);li.append(b)}else{const hint=document.createElement("span");hint.className="role";hint.textContent="Kein Gruppenlink hinterlegt";li.append(hint)}$("picked").append(li)}
  const text=$("message").value.trim(),valid=!!text&&selected.size>0;
  $("open-wa").disabled=!valid;$("copy").disabled=!valid;
  $("native-share").disabled=!valid||typeof navigator.share!=="function";
  $("select-visible").disabled=!visiblePeople().length;$("clear").disabled=!selected.size;
+}
+async function openSelectedGroup(p,href){
+ const text=$("message").value.trim();
+ if(!text){$("action-status").textContent="Bitte zuerst deine Nachricht schreiben.";$("message").focus();return}
+ try{await navigator.clipboard.writeText(text);$("action-status").textContent="Text kopiert. In der WhatsApp-Gruppe einfügen und senden.";location.assign(href)}
+ catch{$("message").focus();$("message").select();$("action-status").replaceChildren(document.createTextNode("Text bitte manuell kopieren. Danach: "));const a=document.createElement("a");a.href=href;a.target="_blank";a.rel="noopener noreferrer";a.textContent="Gruppe öffnen";$("action-status").append(a)}
 }
 function renderPeople(){
  $("people").replaceChildren();const rows=visiblePeople();
@@ -52,6 +58,7 @@ $("native-share").onclick=async()=>{if(!selected.size||!$("message").value.trim(
 $("copy").onclick=async()=>{try{await navigator.clipboard.writeText($("message").value.trim());$("action-status").textContent="Text kopiert."}catch{$("message").focus();$("message").select();$("action-status").textContent="Text markiert. Bitte manuell kopieren."}};
 try{
  const {user}=await requireAdmin();
+ const {data:links,error:linkError}=await sb.from("portal_whatsapp_group_links").select("kind,person_id,group_url").eq("owner_id",user.id);if(linkError)console.warn("Gruppenlinks konnten nicht geladen werden:",linkError.message);else for(const row of links||[]){if(/^https:\/\/chat\.whatsapp\.com\/[A-Za-z0-9_-]+(?:\?[A-Za-z0-9_=&.%+-]*)?$/.test(row.group_url))groupLinks.set(row.kind+":"+row.person_id,row.group_url)}
  const {data,error}=await sb.from("portal_people").select("person_id,kind,details,staff_coach,staff_pate").eq("owner_id",user.id).in("kind",["referee","coach"]);
  if(error)throw error;
  people=(data||[]).map(r=>{const d=r.details||{};const roles=r.kind==="referee"?["referee"]:[...(r.staff_coach!==false?["coach"]:[]),...(r.staff_pate===true?["pate"]:[])];return {key:r.kind+":"+r.person_id,name:String(d.name||[d.first,d.last].filter(Boolean).join(" ")).trim(),roles}}).filter(p=>p.name&&p.roles.length).sort((a,b)=>a.name.localeCompare(b.name,"de"));
