@@ -174,6 +174,14 @@
 <small class="small">Nur die ausgewählte Adresse erhält die echte Test-E-Mail.</small></label>
 <label>Empfänger <input type="email" id="mail-recipient" maxlength="254" required readonly></label><div id="recipient-edit" hidden><p id="recipient-status" class="small" role="status">Du kannst die Adresse einmalig ändern. Die Schiedsrichter-Stammdaten bleiben unverändert.</p></div><label>Betreff <input id="mail-subject" required></label><label>Nachricht <textarea id="mail-body" required rows="12"></textarea></label><p class="small" id="attachment-info"></p><p class="small">Die gespeicherte E-Mail-Signatur wird automatisch eingefügt. Text und Betreff kannst du vor dem Versand ändern. <a href="/textvorlagen.html#signature-editor" target="_blank" rel="noopener noreferrer">Signatur unter Textvorlagen bearbeiten</a></p>
 <label id="test-confirm-wrap" hidden style="display:flex;gap:10px;align-items:flex-start"><input id="test-confirm" type="checkbox" style="width:19px;height:19px;flex:none"> Ich bestätige den ausdrücklich gewünschten Versand dieser TEST-E-Mail an die angezeigte Empfängeradresse.</label><p id="mail-error" role="status"></p><div class="actions"><button type="button" id="cancel-mail">Abbrechen</button><button type="submit" id="mail-submit" class="primary">E-Mail jetzt senden</button></div></form></dialog>
+<dialog id="wa-dialog" aria-labelledby="wa-title" style="box-sizing:border-box;width:min(94vw,620px)">
+<h2 id="wa-title">WhatsApp-Community</h2><p id="wa-game" class="small"></p><p><strong>Zielgruppe:</strong> <span id="wa-recipient"></span></p>
+<label for="wa-template">Textvorlage auswählen</label><select id="wa-template" style="width:100%;margin-top:6px"></select>
+<label for="wa-message">Nachricht</label><textarea id="wa-message" rows="8"></textarea>
+<p><strong>PDF:</strong> <span id="wa-file"></span></p>
+<p class="small">Wähle im Teilen-Menü WhatsApp und die passende Community-Untergruppe. Prüfe Text und PDF vor dem Senden.</p><p id="wa-status" role="status" aria-live="polite"></p>
+<div class="actions" style="flex-wrap:wrap;justify-content:flex-start"><button type="button" class="primary" id="wa-share" disabled>Text und PDF teilen</button><button type="button" id="wa-copy">Text kopieren</button><button type="button" id="wa-file-share" disabled>Nur PDF teilen</button><button type="button" id="wa-download" disabled>PDF herunterladen</button></div>
+<div class="actions" style="flex-wrap:wrap"><button type="button" id="wa-close">Schließen</button><button type="button" id="wa-confirm" disabled>Erfolgten Versand dokumentieren</button></div></dialog>
 <script type="module">import {cloudPeople} from "/portal-people.js";
 import{sb,requirePermission,localGames,localPeople,syncGames,syncObservations,associateUniqueObservations,updateGame,updatePlanningStatus,gameColor,dateDE,reminderBody,sendBody,sendMail,viewPdfBlob}from"/portal-workflow.js";
 const $=id=>document.getElementById(id),status=$("status");let userId="",userEmail="",isAdmin=false,savedRecipientEmail="",emailSignature="",games=[],docs=[],dispatchByGame=new Map(),jsonGameKeys=null,refs=[],coaches=[],selected=null,returningGame=null,mailKind="",gameFilter="all",refereeFilter="",coachFilter="",sortKey="date",sortDir="desc",routeAttempts=[];
@@ -182,7 +190,7 @@ const automaticManualNote=method=>"Versandweg: "+(method==="whatsapp"?"WhatsApp"
 const displayManualNote=g=>{const note=g.manual_note||"";return note===automaticManualNote("whatsapp")||note===automaticManualNote("email")?"":note;};
 function dispatchHistory(g){
  const entries=(dispatchByGame.get(g.game_key)||[]).map(x=>({at:x.sent_at,method:"Portal-E-Mail",to:x.recipient||"Nicht angegeben",note:"Versand bestätigt"}));
- if(g.sent_manual_at)entries.push({at:g.sent_manual_at,method:g.sent_manual_method==="whatsapp"?"WhatsApp":"Externe E-Mail",to:g.referee_email||"Nicht dokumentiert",note:displayManualNote(g)||"Manuell dokumentiert"});
+ if(g.sent_manual_at)entries.push({at:g.sent_manual_at,method:g.sent_manual_method==="whatsapp"?"WhatsApp":"Externe E-Mail",to:g.sent_manual_method==="whatsapp"?"WhatsApp (manuell ausgewählt)":g.referee_email||"Nicht dokumentiert",note:displayManualNote(g)||"Manuell dokumentiert"});
  if(!entries.length&&g.sent_at)entries.push({at:g.sent_at,method:"Portal-E-Mail",to:g.referee_email||"Nicht dokumentiert",note:"Versandstatus gespeichert"});
  const details=document.createElement("details");details.style.marginTop="8px";
  const summary=document.createElement("summary");summary.textContent="Versandhistorie"+(entries.length?" ("+entries.length+")":"");summary.style.cursor="pointer";details.append(summary);
@@ -916,7 +924,7 @@ function mobileGameCard(g){
   finally{km.disabled=false}
  });
  km.style.borderColor=g.route_checked_at?"#41976b":"#c84949";kmBox.append(kmLabel,km);if(g.is_test){const hint=mobileElement("small","",testKmInfo(g));kmBox.append(hint)}
- const doc=docs.find(d=>d.document_id===g.pdf_id||d.game_key===g.game_key);
+ const doc=docs.find(d=>g.pdf_id&&d.document_id===g.pdf_id)||docs.find(d=>d.game_key===g.game_key);
  const bogenBox=mobileElement("div","mobile-info");
  bogenBox.append(mobileElement("small","","Beobachtungsbogen"));
  if(doc){
@@ -931,11 +939,8 @@ function mobileGameCard(g){
   send.title=recipient?"PDF-Versand vorbereiten":isAdmin?"Empfängeradresse für diesen Versand eingeben":"Bitte Schiedsrichter-E-Mail in den Stammdaten ergänzen";
   send.onclick=()=>openMail(g,"bogen_versendet");
   bogenBox.append(send);
-  const whatsapp=mobileElement("button","","WhatsApp privat");
-  whatsapp.type="button";whatsapp.title="PDF über die iPhone-Teilen-Funktion an einen privaten WhatsApp-Chat übergeben";
-  whatsapp.onclick=()=>shareObservationWhatsApp(g,doc,whatsapp);
-  bogenBox.append(whatsapp);
  }
+ if(doc&&!g.is_test)bogenBox.append(communityButton(g,doc));
  quick.append(kmBox,bogenBox);
  const jsonBox=mobileElement("div","mobile-info");jsonBox.append(mobileElement("small","","JSON-Datei"),jsonStatusControl(g.game_key));quick.append(jsonBox);
  quick.append(mobileInfo("Einteilungsstatus",planningNames[g.planning_status]||"Offen"));
@@ -1106,7 +1111,7 @@ function render(){
    else{fillGameStaff(select,g.expense_type,g.coach_id,g.coach_name,true);select.disabled=g.observation_type==="bezirk";}
    select.addEventListener("change",()=>assignment(g,type,select.value));td.append(select);row.append(td)
   }
-  const doc=docs.find(d=>d.document_id===g.pdf_id||d.game_key===g.game_key);
+  const doc=docs.find(d=>g.pdf_id&&d.document_id===g.pdf_id)||docs.find(d=>d.game_key===g.game_key);
   const pdfCell=document.createElement("td");
   if(doc){const a=document.createElement("a");a.href="/beobachtungsbogen-ansehen.html?pdf="+encodeURIComponent(doc.document_id);a.target="_blank";a.rel="noopener noreferrer";a.textContent="📘";a.style.fontSize="24px";a.title="Bogen separat öffnen";pdfCell.append(a)}
   else pdfCell.textContent="–";row.append(pdfCell);
@@ -1150,6 +1155,7 @@ function render(){
     button.disabled=kind==="bogen_versendet"&&!g.pdf_id;button.onclick=()=>openMail(g,kind);sendCell.append(button);
    }
   }
+  if(doc&&!g.is_test)sendCell.append(communityButton(g,doc));
   row.append(sendCell);
   const actionCell=document.createElement("td"),del=document.createElement("button");
   del.type="button";del.textContent="Spiel löschen";
@@ -1179,27 +1185,70 @@ function updateTestMailRecipient(){
  $("mail-error").textContent=$("mail-recipient").value?"":"Für die ausgewählte Empfängerart ist keine E-Mail-Adresse hinterlegt.";
 }
 $("test-recipient-mode").addEventListener("change",updateTestMailRecipient);
-async function shareObservationWhatsApp(g,doc,button){
- const original=button.textContent;
- button.disabled=true;button.textContent="PDF wird vorbereitet …";
- try{
-  const blob=await viewPdfBlob(userId,doc.document_id);
-  if(!(blob instanceof Blob)||!blob.size)throw Error("PDF konnte nicht geladen werden.");
-  const file=new File([blob],"Coachingbogen-"+String(g.game_key||"Spiel").replace(/[^a-zA-Z0-9_-]/g,"_")+".pdf",{type:"application/pdf"});
-  const message=resolveGamePlaceholders(templateForSend("bogen_versendet")?.body?.trim()||sendBody(g),g);
-  if(!navigator.share||!navigator.canShare?.({files:[file]})){
-   throw Error("Dein Browser unterstützt das Teilen von PDF-Dateien nicht. Bitte den Bogen über „PDF ansehen“ öffnen und dort über Teilen an WhatsApp senden.");
-  }
-  try{
-   await navigator.share({files:[file],text:message,title:"Coachingbogen"});
-   status.textContent="PDF an die Teilen-Funktion übergeben. Bitte WhatsApp und Empfänger auswählen und dort senden. Ein tatsächlicher Versand ist im Portal nicht bestätigt.";
-  }catch(error){
-   if(error?.name==="AbortError"){status.textContent="Teilen abgebrochen. Es wurde kein Versand dokumentiert.";return;}
-   throw error;
-  }
- }catch(error){status.textContent="WhatsApp-Teilen: "+(error.message||String(error));}
- finally{button.disabled=false;button.textContent=original;}
+let waDraft=null;
+function communityButton(g,doc){
+ const b=document.createElement("button");b.type="button";b.textContent="WhatsApp-Community";b.onclick=()=>openCommunityDraft(g,doc);return b;
 }
+function waTemplates(){
+ try{const x=isAdmin?JSON.parse(localStorage.getItem("msp-email-templates-"+userId)||"[]"):[];return Array.isArray(x)?x.filter(t=>t&&typeof t.id==="string"&&typeof t.body==="string"&&t.body.trim()):[]}catch{return []}
+}
+function waMessage(){
+ if(!waDraft)return;
+ const t=waDraft.templates.find(t=>t.id===$("wa-template").value);
+ $("wa-message").value=resolveGamePlaceholders(t?.body||sendBody(waDraft.game),waDraft.game);
+}
+function waCan(data){try{return typeof navigator.share==="function"&&typeof navigator.canShare==="function"&&navigator.canShare(data)}catch{return false}}
+function waRefresh(){
+ const d=waDraft,ready=!!d?.file&&!d.busy,text=$("wa-message").value.trim();
+ $("wa-share").disabled=!ready||!text||!waCan({files:[d.file],text});
+ $("wa-file-share").disabled=!ready||!waCan({files:[d.file]});
+ $("wa-download").disabled=!ready;
+ $("wa-confirm").disabled=!ready;
+ $("wa-copy").disabled=!!d?.busy||!text;
+ $("wa-template").disabled=!!d?.busy;
+ $("wa-message").readOnly=!!d?.busy;
+}
+async function openCommunityDraft(g,doc){
+ const d={game:g,templates:waTemplates(),file:null,busy:false};waDraft=d;
+ $("wa-game").textContent=g.home+" – "+g.away+" · "+dateDE(g.match_date);
+ $("wa-recipient").textContent="Gruppe für "+(g.referee_name||gamePersonName(g,"referee")||"Nicht zugeordnet");
+ $("wa-template").replaceChildren(new Option("Bogenversand (Standard)",""));
+ for(const t of d.templates)$("wa-template").add(new Option(t.title||t.id,t.id));
+ $("wa-template").value=d.templates.some(t=>t.id==="bogenversand")?"bogenversand":"";
+ waMessage();$("wa-file").textContent="Wird geladen …";$("wa-status").textContent="PDF wird vorbereitet.";
+ waRefresh();$("wa-dialog").showModal();
+ try{
+  const blob=await viewPdfBlob(userId,doc.document_id);if(waDraft!==d)return;
+  if(!(blob instanceof Blob)||!blob.size)throw Error("PDF nicht verfügbar.");
+  d.file=new File([blob],"Coachingbogen-"+String(g.game_key||"Spiel").replace(/[^a-zA-Z0-9_-]/g,"_")+".pdf",{type:"application/pdf"});
+  $("wa-file").textContent=d.file.name;
+  $("wa-status").textContent=waCan({files:[d.file],text:$("wa-message").value.trim()})?"Text und PDF sind bereit.":"Gemeinsames Teilen wird nicht unterstützt; Text kopieren und PDF einzeln teilen oder herunterladen.";
+ }catch(e){if(waDraft===d){$("wa-file").textContent="Nicht verfügbar";$("wa-status").textContent="Fehler: "+(e.message||String(e))}}
+ finally{if(waDraft===d)waRefresh()}
+}
+async function waShare(fileOnly){
+ const d=waDraft;if(!d?.file||d.busy)return;
+ const data=fileOnly?{files:[d.file]}:{files:[d.file],text:$("wa-message").value.trim()};
+ if(!waCan(data))return;
+ d.busy=true;waRefresh();
+ try{
+  await navigator.share(data);
+  if(waDraft===d)$("wa-status").textContent="An die Teilen-Funktion übergeben. Wähle die Community-Gruppe in WhatsApp. Der tatsächliche Versand ist noch nicht bestätigt.";
+ }catch(e){if(waDraft===d)$("wa-status").textContent=e.name==="AbortError"?"Teilen abgebrochen oder kein Teilenziel verfügbar.":"Teilen nicht möglich. Nutze Text kopieren und PDF einzeln teilen oder herunterladen."}
+ finally{d.busy=false;if(waDraft===d)waRefresh()}
+}
+$("wa-template").onchange=()=>{waMessage();waRefresh()};
+$("wa-message").oninput=waRefresh;
+$("wa-share").onclick=()=>waShare(false);$("wa-file-share").onclick=()=>waShare(true);
+$("wa-copy").onclick=async()=>{const d=waDraft;try{await navigator.clipboard.writeText($("wa-message").value);if(waDraft===d)$("wa-status").textContent="Text kopiert."}catch{if(waDraft===d){$("wa-message").focus();$("wa-message").select();$("wa-status").textContent="Text markiert – bitte manuell kopieren."}}};
+$("wa-download").onclick=()=>{const f=waDraft?.file;if(!f)return;const u=URL.createObjectURL(f),a=document.createElement("a");a.href=u;a.download=f.name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000)};
+$("wa-close").onclick=()=>$("wa-dialog").close();
+$("wa-dialog").addEventListener("close",()=>{if(!$("wa-dialog").open)waDraft=null});
+$("wa-confirm").onclick=()=>{
+ const g=waDraft?.game;if(!g)return;
+ if(g.sent_manual_at&&g.sent_manual_method!=="whatsapp"&&!confirm("Bestehende manuelle Versandnotiz durch WhatsApp-Dokumentation ersetzen?"))return;
+ $("wa-dialog").close();selected=g;$("manual-date").value=currentIso();$("manual-method").value="whatsapp";$("manual-note").value="WhatsApp-Community: Gruppe für "+(g.referee_name||gamePersonName(g,"referee"));$("manual-error").textContent="Nur speichern, wenn der Bogen tatsächlich gesendet wurde.";$("manual").showModal();
+};
 function openMail(g,kind){
  selected=g;mailKind=kind;
  const isRef=kind==="bogen_versendet";
