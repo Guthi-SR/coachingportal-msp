@@ -212,6 +212,11 @@ if(nav){
  // Admin-only entry at the bottom of the main navigation.
  try {
    await requireAdmin();
+   if(!nav.querySelector('a[href="/kommunikation.html"]')){
+     const communication=document.createElement("a");communication.href="/kommunikation.html";communication.textContent="Kommunikation";
+     if(location.pathname==="/kommunikation.html")communication.setAttribute("aria-current","page");
+     const templates=nav.querySelector('a[href="/textvorlagen.html"]');if(templates)templates.before(communication);else nav.append(communication);
+   }
    if(!nav.querySelector('a[href="/zugang-einrichten.html"]')){
      const accessLink=document.createElement("a");
      accessLink.href="/zugang-einrichten.html";
