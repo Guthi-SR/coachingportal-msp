@@ -135,5 +135,30 @@ $("manual-save").addEventListener("click",async()=>{const id=normalizeGameId($("
  });
  if(writeErr){if(writeErr.code==="23505"){$("status").textContent="⚠️ Doppeltes Spiel verhindert: Die Spielkennung "+game.id+" existiert bereits. Es wurde nichts doppelt gespeichert.";return}throw writeErr;}
  if(existing>=0)games[existing]=game;else games.push(game);
- localStorage.setItem(key,JSON.stringify(games));if(game.isTest){$("status").textContent="Testspiel erfolgreich angelegt. Du kannst es jetzt in der Spieleübersicht öffnen und Schiedsrichter zuordnen.";return}if(venueWarning){$("status").textContent="Spiel angelegt. "+venueWarning;return}window.location.href=new URLSearchParams(location.search).get("return")==="planung"?"/coachingplanung.html":"/spiele.html";
+ localStorage.setItem(key,JSON.stringify(games));if(game.isTest){
+  try{
+   const {PDFDocument,StandardFonts,rgb,degrees}=await import("https://esm.sh/pdf-lib@1.17.1");
+   const pdf=await PDFDocument.create(),font=await pdf.embedFont(StandardFonts.Helvetica),bold=await pdf.embedFont(StandardFonts.HelveticaBold);
+   const sections=[
+    ["SICHTUNGSBOGEN - TESTVORLAGE","Spieldaten","Heim: Heim                 Gast: Gast","Datum: "+game.date+"     Anstoss: "+game.kickoff,"Schiedsrichter: __________________________________","Coach: "+(coach?staffName(coach):"________________________"),"Spielbeobachtung","Spielleitung / Auftreten","________________________________________________________","________________________________________________________","Regelanwendung / Zweikampfbeurteilung","________________________________________________________","________________________________________________________","Lauf- und Stellungsspiel","________________________________________________________","________________________________________________________"],
+    ["SICHTUNGSBOGEN - TESTVORLAGE","Staerken","________________________________________________________","________________________________________________________","________________________________________________________","Optimierbare Bereiche","________________________________________________________","________________________________________________________","________________________________________________________","Gesamtbeurteilung / Empfehlungen","________________________________________________________","________________________________________________________","________________________________________________________"]
+   ];
+   for(const lines of sections){
+    const page=pdf.addPage([595.28,841.89]),{width,height}=page.getSize();
+    page.drawText("TEST",{x:75,y:height/2-65,size:150,font:bold,color:rgb(.86,.05,.05),opacity:.24,rotate:degrees(35)});
+    let y=height-72;
+    for(let i=0;i<lines.length;i++){const heading=i===0||(!lines[i].startsWith("_")&&!lines[i].includes(":")&&!lines[i].startsWith("Heim")&&!lines[i].startsWith("Datum")&&!lines[i].startsWith("Schiedsrichter")&&!lines[i].startsWith("Coach"));page.drawText(lines[i],{x:50,y,size:i===0?17:heading?12:10,font:heading?bold:font,color:rgb(.1,.17,.26)});y-=i===0?44:heading?33:27;}
+    page.drawText("Nur zu Testzwecken - kein offizieller Sichtungsbogen",{x:50,y:36,size:9,font,color:rgb(.65,.1,.1)});
+   }
+   const bytes=await pdf.save(),docId=crypto.randomUUID(),storagePath=user.id+"/"+docId+".pdf";
+   const upload=await sb.storage.from("portal-observation-pdfs").upload(storagePath,new Blob([bytes],{type:"application/pdf"}),{contentType:"application/pdf",upsert:false});
+   if(upload.error)throw upload.error;
+   const observation=await sb.from("portal_observations").insert({owner_id:user.id,document_id:docId,game_key:game.id,referee_id:null,coach_id:game.coach||null,file_name:"TEST-Sichtungsbogen.pdf",storage_path:storagePath});
+   if(observation.error)throw observation.error;
+   const link=await sb.from("portal_games").update({pdf_id:docId,received_at:new Date().toISOString(),review_status:"eingegangen"}).eq("owner_id",user.id).eq("game_key",game.id);
+   if(link.error)throw link.error;
+   $("status").textContent="Testspiel erfolgreich angelegt, inklusive TEST-PDF. Schiedsrichter kannst du in der Spieleübersicht zuordnen.";
+  }catch(pdfError){$("status").textContent="Testspiel gespeichert, aber TEST-PDF konnte nicht angehängt werden: "+pdfError.message;}
+  return;
+ }if(venueWarning){$("status").textContent="Spiel angelegt. "+venueWarning;return}window.location.href=new URLSearchParams(location.search).get("return")==="planung"?"/coachingplanung.html":"/spiele.html";
 }catch(error){$("status").textContent="Speichern in Supabase fehlgeschlagen: "+error.message;}}); $("search").addEventListener("click",async()=>{const id=normalizeGameId($("game-id").value);$("game-id").value=id;if(!/^\d{9}$/.test(id)){$("search-result").textContent="Bitte eine neunstellige Spielkennung eingeben.";return}$("search").disabled=true;$("game-id-display").value=id;for(const name of ["home","away","match-date","kickoff","venue","custom-league","match-day","region","staffel-name","staffel-short"])$(name).value="";$("search-result").textContent="Suche nach Spiel "+id+" läuft …";try{const response=await fetch("/api/spielsuche?id="+encodeURIComponent(id),{headers:{Accept:"application/json"}});const data=await response.json();if(!response.ok||!data.found)throw new Error(data.error||"Keine bestätigten Spieldaten gefunden.");for(const [field,value] of Object.entries({"home":data.home,"away":data.away,"match-date":data.date,"kickoff":data.kickoff,"venue":data.venue,"custom-league":data.league,"match-day":data.spieltag,"region":data.spielgebiet,"staffel-name":data.staffelBezeichnung,"staffel-short":data.staffelKurz})){if(value&&$(field))$(field).value=value}$("search-result").textContent="Spiel gefunden: "+data.home+" – "+data.away+". "+(data.source==="einzeln-verifiziert"?"Einzeln geprüfter Testeintrag, keine Live-BFV-Anbindung. ":"")+(data.note||"Bitte Angaben prüfen."); }catch(error){$("search-result").textContent="Keine bestätigte automatische Zuordnung: "+error.message}finally{$("search").disabled=false}});$("status").textContent="Spieldaten eingeben und mit „Spiel anlegen“ speichern."}}</script><script type="module" src="/portal-ui.js"></script></html>
