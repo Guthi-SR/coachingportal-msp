@@ -83,6 +83,25 @@ try{
    }
   const info=mailInfo.get(d.document_id);
   if(info){const meta=document.createElement("small");meta.style.display="block";meta.style.marginTop="6px";const date=info.received_at?new Date(info.received_at).toLocaleString("de-DE"):"–";meta.textContent="E-Mail-Eingang: "+date+" · Absender: "+(info.sender||"unbekannt");tdPdf.append(meta)}
+  if(g){
+    const sendButton=document.createElement("button");
+    sendButton.type="button";sendButton.textContent="Bogen versenden";
+    sendButton.style.cssText="display:block;margin-top:8px;background:#126344;border-color:#126344";
+    sendButton.onclick=async()=>{
+      const refereeName=displayedPerson(refs,d.referee_id,g.referee_id);
+      const firstName=refereeName==="–"?"":refereeName.split(/\\s+/)[0];
+      const text="Hallo "+(firstName||"")+"\\n\\nanbei erhältst du deinen Sichtungsbogen zum Spiel "+g.home+" – "+g.away+" vom "+dateDE(g.match_date)+".\\n\\nBitte schau ihn dir in Ruhe an.\\n\\nBei Rückfragen kannst du dich jederzeit an mich wenden.\\n\\nViele Grüße\\nDaniel";
+      const pdfUrl=new URL("/beobachtungsbogen-ansehen.html?pdf="+encodeURIComponent(d.document_id),location.origin).href;
+      const message=text.replaceAll("\\n","\n");
+      const choice=confirm("Bogenversand für "+refereeName+" vorbereiten?\\n\\nOK: WhatsApp mit Nachricht öffnen.\\nAbbrechen: Kein Versand.\\n\\nDie PDF muss anschließend separat aus der Bogenansicht in WhatsApp geteilt werden.");
+      if(!choice)return;
+      try{await navigator.clipboard.writeText(message)}catch{}
+      window.open("https://wa.me/?text="+encodeURIComponent(message),"_blank","noopener,noreferrer");
+      window.open(pdfUrl,"_blank","noopener,noreferrer");
+      status.textContent="WhatsApp-Nachricht und PDF-Ansicht vorbereitet. Bitte PDF manuell teilen, Zielgruppe prüfen und in WhatsApp selbst senden. Kein Versand automatisch erfolgt.";
+    };
+    tdPdf.append(sendButton);
+  }
   tr.append(tdPdf);
   const tdJson=document.createElement("td");tdJson.dataset.label="JSON-Datei";
   const jsonMarker=document.createElement("span");jsonMarker.className="json-status missing";
