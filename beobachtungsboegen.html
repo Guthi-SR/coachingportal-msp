@@ -89,11 +89,11 @@ try{
     sendButton.style.cssText="display:block;margin-top:8px;background:#126344;border-color:#126344";
     sendButton.onclick=async()=>{
       const refereeName=displayedPerson(refs,d.referee_id,g.referee_id);
-      const firstName=refereeName==="–"?"":refereeName.split(/\\s+/)[0];
-      const text="Hallo "+(firstName||"")+"\\n\\nanbei erhältst du deinen Sichtungsbogen zum Spiel "+g.home+" – "+g.away+" vom "+dateDE(g.match_date)+".\\n\\nBitte schau ihn dir in Ruhe an.\\n\\nBei Rückfragen kannst du dich jederzeit an mich wenden.\\n\\nViele Grüße\\nDaniel";
+      const firstName=refereeName==="–"?"":refereeName.split(/\s+/)[0];
+      const text="Hallo "+(firstName||"")+"\n\nanbei erhältst du deinen Sichtungsbogen zum Spiel "+g.home+" – "+g.away+" vom "+dateDE(g.match_date)+".\n\nBitte schau ihn dir in Ruhe an.\n\nBei Rückfragen kannst du dich jederzeit an mich wenden.\n\nViele Grüße\nDaniel";
       const pdfUrl=new URL("/beobachtungsbogen-ansehen.html?pdf="+encodeURIComponent(d.document_id),location.origin).href;
-      const message=text.replaceAll("\\n","\n");
-      const choice=confirm("Bogenversand für "+refereeName+" vorbereiten?\\n\\nOK: WhatsApp mit Nachricht öffnen.\\nAbbrechen: Kein Versand.\\n\\nDie PDF muss anschließend separat aus der Bogenansicht in WhatsApp geteilt werden.");
+      const message=text.replaceAll("\n","\n");
+      const choice=confirm("Bogenversand für "+refereeName+" vorbereiten?\n\nOK: WhatsApp mit Nachricht öffnen.\nAbbrechen: Kein Versand.\n\nDie PDF muss anschließend separat aus der Bogenansicht in WhatsApp geteilt werden.");
       if(!choice)return;
       try{await navigator.clipboard.writeText(message)}catch{}
       window.open("https://wa.me/?text="+encodeURIComponent(message),"_blank","noopener,noreferrer");
