@@ -53,9 +53,9 @@ export default async function handler(req,res){
   if(!mailConfigured())return json(res,503,{error:"STRATO-Mailversand noch nicht eingerichtet. Bitte STRATO_SMTP_USER und STRATO_SMTP_PASSWORD in Vercel hinterlegen."});
   const attachments=[];
   if(kind==="bogen_versendet"){
-   if(!g.pdf_id&&!isTest)return json(res,409,{error:"Dem Spiel ist noch kein PDF-Beobachtungsbogen zugeordnet."});
+   if(!g.pdf_id)return json(res,409,{error:"Dem Spiel ist noch kein PDF-Beobachtungsbogen zugeordnet."});
    const docs=g.pdf_id?await supa("portal_observations?owner_id=eq."+encodeURIComponent(user.id)+"&document_id=eq."+encodeURIComponent(g.pdf_id)+"&select=storage_path,file_name",token):[];
-   if(!docs[0]&&g.pdf_id)return json(res,404,{error:"Das PDF wurde noch nicht im geschützten Portal gespeichert."});
+   if(!docs[0])return json(res,404,{error:"Das PDF wurde noch nicht im geschützten Portal gespeichert."});
    if(docs[0]){
    const path=docs[0].storage_path.split("/").map(encodeURIComponent).join("/");
    const pdf=await fetch(SB+"/storage/v1/object/authenticated/portal-observation-pdfs/"+path,{headers:{apikey:PUBLIC,Authorization:"Bearer "+token}});
