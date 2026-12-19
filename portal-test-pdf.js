@@ -20,7 +20,7 @@ export async function attachTestPdf(sb, ownerId, gameKey) {
   const xref=pdf.length;pdf+="xref\n0 "+(objects.length+1)+"\n0000000000 65535 f \n";
   for(const off of offsets.slice(1))pdf+=String(off).padStart(10,"0")+" 00000 n \n";
   pdf+="trailer\n<< /Size "+(objects.length+1)+" /Root 1 0 R >>\nstartxref\n"+xref+"\n%%EOF";
-  const uploaded=await sb.storage.from("observation-pdfs").upload(path,new Blob([pdf],{type:"application/pdf"}),{contentType:"application/pdf",upsert:false});
+  const uploaded=await sb.storage.from("portal-observation-pdfs").upload(path,new Blob([pdf],{type:"application/pdf"}),{contentType:"application/pdf",upsert:false});
   if(uploaded.error&&!/already exists|duplicate/i.test(uploaded.error.message||""))throw uploaded.error;
   const {error:docError}=await sb.from("portal_observations").upsert({owner_id:ownerId,document_id:documentId,game_key:gameKey,file_name:"Testbogen.pdf",storage_path:path},{onConflict:"owner_id,document_id"});
   if(docError)throw docError;
