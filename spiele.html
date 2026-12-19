@@ -932,7 +932,7 @@ function mobileGameCard(g){
   link.href="/beobachtungsbogen-ansehen.html?pdf="+encodeURIComponent(doc.document_id);
   link.target="_blank";link.rel="noopener noreferrer";bogenBox.append(link);
  }else{bogenBox.append(mobileElement("strong","","Noch kein PDF"))}
- if(doc&&!g.is_test){
+ if(doc){
   bogenBox.append(emailObservationButton(g),communityButton(g,doc));
  }
  quick.append(kmBox,bogenBox);
@@ -1108,7 +1108,7 @@ function render(){
   const manual=document.createElement("button");manual.type="button";manual.textContent=g.sent_manual_at?"Versandnotiz ändern":"Bereits versendet";manual.onclick=()=>{
    selected=g;$("manual-date").value=g.sent_manual_at?String(g.sent_manual_at).slice(0,10):currentIso();$("manual-method").value=g.sent_manual_method||"";$("manual-note").value=displayManualNote(g);$("manual-error").textContent="";$("manual").showModal()
   };sendCell.append(manual);
-  if(doc&&!g.is_test){
+  if(doc){
    const channels=document.createElement("div");channels.style.cssText="display:grid;gap:4px;margin:6px 0";
    channels.append(emailObservationButton(g),communityButton(g,doc));sendCell.append(channels);
   }
@@ -1197,7 +1197,7 @@ async function openCommunityDraft(g,doc){
  try{
   const blob=await viewPdfBlob(userId,doc.document_id);if(waDraft!==d)return;
   if(!(blob instanceof Blob)||!blob.size)throw Error("PDF nicht verfügbar.");
-  d.file=new File([blob],"Coachingbogen-"+String(g.game_key||"Spiel").replace(/[^a-zA-Z0-9_-]/g,"_")+".pdf",{type:"application/pdf"});
+  d.file=new File([blob],g.is_test?"Sichtungsbogen-Test.pdf":"Coachingbogen-"+String(g.game_key||"Spiel").replace(/[^a-zA-Z0-9_-]/g,"_")+".pdf",{type:"application/pdf"});
   $("wa-file").textContent=d.file.name;
   $("wa-status").textContent=waCan({files:[d.file],text:$("wa-message").value.trim()})?"Text und PDF sind bereit.":"Gemeinsames Teilen wird nicht unterstützt; Text kopieren und PDF einzeln teilen oder herunterladen.";
  }catch(e){if(waDraft===d){$("wa-file").textContent="Nicht verfügbar";$("wa-status").textContent="Fehler: "+(e.message||String(e))}}
