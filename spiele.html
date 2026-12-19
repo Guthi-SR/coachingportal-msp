@@ -182,7 +182,7 @@
 <p class="small">Wähle im Teilen-Menü WhatsApp und die passende Community-Untergruppe. Prüfe Text und PDF vor dem Senden.</p><p id="wa-status" role="status" aria-live="polite"></p>
 <div class="actions" style="flex-wrap:wrap;justify-content:flex-start"><button type="button" class="primary" id="wa-share" disabled>Text und PDF teilen</button><button type="button" id="wa-copy">Text kopieren</button><button type="button" id="wa-file-share" disabled>Nur PDF teilen</button><button type="button" id="wa-download" disabled>PDF herunterladen</button></div>
 <div class="actions" style="flex-wrap:wrap"><button type="button" id="wa-close">Schließen</button><button type="button" id="wa-confirm" disabled>Erfolgten Versand dokumentieren</button></div></dialog>
-<script type="module">import {cloudPeople} from "/portal-people.js";
+<script type="module">import {cloudPeople} from "/portal-people.js";import {attachTestPdf} from "/portal-test-pdf.js";
 import{sb,requirePermission,localGames,localPeople,syncGames,syncObservations,associateUniqueObservations,updateGame,updatePlanningStatus,gameColor,dateDE,reminderBody,sendBody,sendMail,viewPdfBlob}from"/portal-workflow.js";
 const $=id=>document.getElementById(id),status=$("status");let userId="",userEmail="",isAdmin=false,savedRecipientEmail="",emailSignature="",games=[],docs=[],dispatchByGame=new Map(),jsonGameKeys=null,refs=[],coaches=[],selected=null,returningGame=null,mailKind="",gameFilter="all",refereeFilter="",coachFilter="",sortKey="date",sortDir="desc",routeAttempts=[];
 const currentIso=()=>{const t=new Date();return [t.getFullYear(),String(t.getMonth()+1).padStart(2,"0"),String(t.getDate()).padStart(2,"0")].join("-")};
@@ -1327,7 +1327,7 @@ try{
  const requestedCoach=new URLSearchParams(location.search).get("coach");
  if(requestedCoach&&coaches.some(p=>String(p.id)===requestedCoach))coachFilter=requestedCoach;
  refreshCoachFilter();
- games=await syncGames(userId);docs=await syncObservations(userId);void loadDispatchHistory().then(()=>render()).catch(e=>console.warn("Versandhistorie:",e));await loadJsonGameKeys(profile?.role==="admin");await reconcileConfirmedVenues();await loadRouteAttempts();
+ games=await syncGames(userId);docs=await syncObservations(userId);for(const g of games.filter(g=>g.is_test&&!g.pdf_id&&!docs.some(d=>d.game_key===g.game_key))){try{const id=await attachTestPdf(sb,userId,g.game_key);if(id)g.pdf_id=id;}catch(e){console.warn("Testbogen konnte nicht zugeordnet werden:",g.game_key,e.message)}}if(games.some(g=>g.is_test&&g.pdf_id))docs=await syncObservations(userId);void loadDispatchHistory().then(()=>render()).catch(e=>console.warn("Versandhistorie:",e));await loadJsonGameKeys(profile?.role==="admin");await reconcileConfirmedVenues();await loadRouteAttempts();
  if(await associateUniqueObservations(userId,games,docs))games=await syncGames(userId);
  render()
 }catch(error){status.textContent="Laden fehlgeschlagen: "+error.message}
