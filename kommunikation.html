@@ -72,13 +72,6 @@ $("group-start").onclick=()=>{
 $("group-next").onclick=()=>{copyGroupMessage();openNextGroup()};
 
 $("template").onchange=()=>{const t=templates.find(x=>x.id===$("template").value);if(t){if($("message").value.trim()&&$("message").value!==t.body&&!confirm("Aktuellen Text durch diese Vorlage ersetzen?")){$("template").value="";return}$("message").value=t.body}refresh()};
-$("open-wa").onclick=()=>{
- const text=$("message").value.trim();if(!selected.size||!text)return;
- const a=document.createElement("a");a.href="https://wa.me/?text="+encodeURIComponent(text);a.target="_blank";a.rel="noopener noreferrer";document.body.append(a);a.click();a.remove();
- $("action-status").textContent="WhatsApp-Übergabe mit vorbereitetem Text gestartet. Bitte die ausgewählten Gruppen oder Chats dort prüfen und senden. Kein Versand im Portal bestätigt.";
-};
-$("native-share").onclick=async()=>{if(!selected.size||!$("message").value.trim())return;try{await navigator.share({text:$("message").value.trim()});$("action-status").textContent="Text an Teilen-Funktion übergeben. Wähle WhatsApp und die gewünschten Empfänger; kein Versand bestätigt."}catch(e){$("action-status").textContent=e.name==="AbortError"?"Teilen abgebrochen.":"Teilen nicht möglich. Bitte den Text manuell kopieren."}};
-$("copy").onclick=async()=>{try{await navigator.clipboard.writeText($("message").value.trim());$("action-status").textContent="Text kopiert."}catch{$("message").focus();$("message").select();$("action-status").textContent="Text markiert. Bitte manuell kopieren."}};
 try{
  const {user}=await requireAdmin();
  const {data:links,error:linkError}=await sb.from("portal_whatsapp_group_links").select("kind,person_id,group_url").eq("owner_id",user.id);if(linkError)console.warn("Gruppenlinks konnten nicht geladen werden:",linkError.message);else for(const row of links||[]){if(/^https:\/\/chat\.whatsapp\.com\/[A-Za-z0-9_-]+(?:\?[A-Za-z0-9_=&.%+-]*)?$/.test(row.group_url))groupLinks.set(row.kind+":"+row.person_id,row.group_url.split("?")[0])}
