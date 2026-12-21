@@ -34,7 +34,7 @@ export default async function handler(req,res){
   // Explicitly linked person ID and owner prevent matching the wrong recipient.
   const isMessage=kind.startsWith("spiel_nachricht_");
   const isRef=kind==="bogen_versendet"||kind==="spiel_nachricht_sr";
-  if(isMessage&&g.is_test)return json(res,409,{error:"Für Testspiele nicht verfügbar."});
+
   if(isMessage&&!(isRef?g.referee_id:g.coach_id))return json(res,422,{error:"Empfänger nicht zugeordnet."});
   let assignedRecipient=isRef?g.referee_email:g.coach_email;
   if(isRef&&g.referee_id){
