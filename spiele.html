@@ -932,8 +932,9 @@ function mobileGameCard(g){
   link.href="/beobachtungsbogen-ansehen.html?pdf="+encodeURIComponent(doc.document_id);
   link.target="_blank";link.rel="noopener noreferrer";bogenBox.append(link);
  }else{bogenBox.append(mobileElement("strong","","Noch kein PDF"))}
- if(doc&&!g.is_test){
-  bogenBox.append(emailObservationButton(g),communityButton(g,doc));
+ if(doc){
+  if(!g.is_test)bogenBox.append(emailObservationButton(g));
+  bogenBox.append(communityButton(g,doc));
  }
  quick.append(kmBox,bogenBox);
  const jsonBox=mobileElement("div","mobile-info");jsonBox.append(mobileElement("small","","JSON-Datei"),jsonStatusControl(g.game_key));quick.append(jsonBox);
@@ -979,7 +980,8 @@ function mobileGameCard(g){
    reminder.onclick=()=>openMail(g,"coach_erinnerung");actions.append(reminder);const history=reminderHistory(g);if(history)actions.append(history);
   }
  }else{
-  actions.append(mobileElement("span","small","TEST: E-Mail-Versand nur nach ausdrücklicher Bestätigung. Keine offizielle Statistik."));
+  actions.append(mobileElement("span","small","TEST: Versand nur nach ausdrücklicher Bestätigung. Keine offizielle Statistik."));
+  if(doc)actions.append(communityButton(g,doc));
   for(const [kind,label] of [["coach_erinnerung","Testmail Coach"],["bogen_versendet","Test-E-Mail versenden"]]){
    const b=mobileElement("button","primary",label);b.type="button";b.disabled=kind==="bogen_versendet"&&!g.pdf_id;b.onclick=()=>openMail(g,kind);actions.append(b);
   }
