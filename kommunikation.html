@@ -13,7 +13,7 @@
 <div class="picked" aria-live="polite"><strong id="count">0 ausgewählt</strong><ul id="picked"></ul></div></div>
 <div class="panel"><h2>Nachricht</h2><label for="template">Textvorlage (optional)</label><select id="template"><option value="">Freier Text</option></select><p class="small">Es werden nur Textvorlagen ohne spiel- oder personenbezogene Platzhalter angeboten.</p>
 <label for="message">Nachrichtentext</label><textarea id="message" rows="9" placeholder="Deine Nachricht an die ausgewählten Personen …"></textarea>
-<div class="notice">Wähle Schiedsrichter aus und klicke auf „Nachricht über WhatsApp“. Jede unterschiedliche Untergruppe wird nur einmal berücksichtigt; öffne die weiteren Gruppen nacheinander. Der Nachrichtentext wird nach Möglichkeit kopiert. Du kannst auch für jede Person auf „WhatsApp schreiben“ klicken: Die passende Untergruppe wird direkt geöffnet. Wenn ein Nachrichtentext eingegeben ist, wird er nach Möglichkeit kopiert und kann in WhatsApp eingefügt und gesendet werden. Ohne Link nutzt du „WhatsApp öffnen“ und wählst die Empfänger dort aus.</div>
+<div class="notice">Wähle Schiedsrichter aus und klicke auf „Nachricht über WhatsApp“. Jede unterschiedliche Untergruppe wird nur einmal berücksichtigt; öffne die weiteren Gruppen nacheinander. Der Nachrichtentext wird nach Möglichkeit kopiert. Du kannst auch für jede Person auf „WhatsApp schreiben“ klicken: Die passende Untergruppe wird direkt geöffnet. Wenn ein Nachrichtentext eingegeben ist, wird er nach Möglichkeit kopiert und kann in WhatsApp eingefügt und gesendet werden. Ohne hinterlegten Untergruppenlink ist das direkte Öffnen nicht möglich.</div>
 <div class="actions"><button type="button" class="primary" id="group-start" disabled>Nachricht über WhatsApp</button><button type="button" id="group-next" hidden>Nächste Untergruppe öffnen</button></div><p id="group-progress" class="small" role="status"></p>
 <p id="action-status" role="status" class="small"></p>
 </div></div></section></main></div>
@@ -32,8 +32,6 @@ function refresh(){
  const groups=new Set(selectedPeople().map(p=>groupLinks.get(p.key)).filter(Boolean));
  $("group-start").disabled=!valid||!groups.size;
  $("group-start").textContent="Nachricht über WhatsApp"+(groups.size>1?" ("+groups.size+" Untergruppen)":"");
- $("open-wa").disabled=!valid;$("copy").disabled=!valid;
- $("native-share").disabled=!valid||typeof navigator.share!=="function";
  $("select-visible").disabled=!visiblePeople().length;$("clear").disabled=!selected.size;
 }
 async function copyGroupMessage(){
