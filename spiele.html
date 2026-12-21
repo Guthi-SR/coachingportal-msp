@@ -1110,9 +1110,10 @@ function render(){
   const manual=document.createElement("button");manual.type="button";manual.textContent=g.sent_manual_at?"Versandnotiz ändern":"Bereits versendet";manual.onclick=()=>{
    selected=g;$("manual-date").value=g.sent_manual_at?String(g.sent_manual_at).slice(0,10):currentIso();$("manual-method").value=g.sent_manual_method||"";$("manual-note").value=displayManualNote(g);$("manual-error").textContent="";$("manual").showModal()
   };sendCell.append(manual);
-  if(doc&&!g.is_test){
+  if(doc){
    const channels=document.createElement("div");channels.style.cssText="display:grid;gap:4px;margin:6px 0";
-   channels.append(emailObservationButton(g),communityButton(g,doc));sendCell.append(channels);
+   if(!g.is_test)channels.append(emailObservationButton(g));
+   channels.append(communityButton(g,doc));sendCell.append(channels);
   }
   sendCell.append(dispatchHistory(g));
   if(canRemindCoach(g)){
