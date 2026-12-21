@@ -3,7 +3,9 @@ export async function attachTestPdf(sb, ownerId, gameKey) {
   const {data:game,error:gameError}=await sb.from("portal_games").select("is_test,pdf_id").eq("owner_id",ownerId).eq("game_key",gameKey).single();
   if(gameError)throw gameError;
   if(!game.is_test||game.pdf_id)return game.pdf_id||null;
-  const documentId="test-"+String(gameKey).replace(/[^a-zA-Z0-9_-]/g,"_");
+  const {data:existingDoc,error:existingError}=await sb.from("portal_observations").select("document_id").eq("owner_id",ownerId).eq("game_key",gameKey).limit(1).maybeSingle();
+  if(existingError)throw existingError;
+  const documentId=existingDoc?.document_id||crypto.randomUUID();
   const path=ownerId+"/"+documentId+".pdf";
   const lines=["TESTBOGEN - KEINE ECHTE BEOBACHTUNG","Coachingportal Main-Spessart","Spiel: "+String(gameKey).replace(/[^\x20-\x7e]/g,"?"),"Automatisch erzeugter PDF-Testanhang.","Nur zum Testen von Anzeige und Versand."];
   const escape=s=>s.replace(/[\\()]/g,"\\$&");
