@@ -113,7 +113,7 @@ td,th{padding:13px;border-bottom:1px solid #e4e8ee;text-align:left}tr:last-child
 <label for="to">Datum bis<input id="to" type="date"></label>
 <label class="sort-field" for="overview-sort">Sortieren nach<select id="overview-sort"><option value="games">Spiele gesamt (höchste zuerst)</option><option value="first">Vorname (A–Z)</option><option value="last">Nachname (A–Z)</option><option value="status">Abrechnungsstatus (offene zuerst)</option><option value="status-reverse">Abrechnungsstatus (erledigte zuerst)</option></select></label>
 </form>
-<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:12px 0"><label for="saved-review-range" style="flex:1;min-width:220px">Gespeicherte Abrechnungszeiträume<select id="saved-review-range" disabled style="display:block;width:100%;margin-top:5px"><option value="">Zeitraum auswählen …</option></select></label><button type="button" class="secondary" id="current-season-range">Laufende Saison bis heute</button></div><p class="hint" id="review-range-hint">Der gewählte Zeitraum bleibt beim nächsten Öffnen erhalten. Gespeicherte Prüfungen werden über die enthaltenen Spiele zugeordnet. Testspiele werden nicht mitgezählt.</p>
+<div style="display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:12px 0"><label for="saved-review-range" style="flex:1;min-width:220px">Gespeicherte Abrechnungszeiträume<select id="saved-review-range" disabled style="display:block;width:100%;margin-top:5px"><option value="">Zeitraum auswählen …</option></select></label><button type="button" class="secondary" id="current-season-range">Laufende Saison bis heute</button></div><p class="hint" id="review-range-hint">Beim Öffnen wird als Enddatum automatisch heute eingetragen. Das Startdatum bleibt gespeichert. Gespeicherte Prüfungen werden über die enthaltenen Spiele zugeordnet. Testspiele werden nicht mitgezählt.</p>
 <p id="status" role="status" aria-live="polite">Auswertung wird geladen …</p>
 </div>
 <div class="box" id="overview-box">
@@ -349,15 +349,15 @@ function overviewReviewState(id,item,record){
   select.replaceChildren(new Option("Zeitraum auswählen …",""));
   for(const r of ranges)select.add(new Option(dateDE(r.from)+" – "+dateDE(r.to)+" ("+r.count+" Prüfungen)",r.key));
   const current=ranges.find(r=>r.key===key);select.value=current?key:"";select.disabled=!!expenseLoadError||!ranges.length;
-  $("review-range-hint").textContent=expenseLoadError?"Gespeicherte Prüfungen konnten nicht geladen werden: "+expenseLoadError:current?current.count+" gespeicherte Abrechnungsprüfungen in diesem Zeitraum. Die Zeitraumwahl bleibt gespeichert.":ranges.length?"Abrechnungen und Prüfstatus werden anhand der enthaltenen Spiele angezeigt, unabhängig vom gewählten Filterdatum. Ursprüngliche Abrechnungszeiträume bleiben auswählbar.":"Noch keine gespeicherten Prüfungen. Der gewählte Zeitraum bleibt beim nächsten Öffnen erhalten.";
+  $("review-range-hint").textContent=expenseLoadError?"Gespeicherte Prüfungen konnten nicht geladen werden: "+expenseLoadError:current?current.count+" gespeicherte Abrechnungsprüfungen in diesem Zeitraum. Beim nächsten Öffnen wird das Enddatum wieder auf heute gesetzt.":ranges.length?"Abrechnungen und Prüfstatus werden anhand der enthaltenen Spiele angezeigt, unabhängig vom gewählten Filterdatum. Ursprüngliche Abrechnungszeiträume bleiben auswählbar.":"Noch keine gespeicherten Prüfungen. Beim nächsten Öffnen wird das Enddatum wieder auf heute gesetzt.";
  }
  function restoreReviewRange(){
   if(rangeManuallyChosen){saveRangePreference();return;}
   let saved=null;try{saved=JSON.parse(localStorage.getItem(rangeStorageKey())||"null");}catch{}
-  const valid=saved&&/^\d{4}-\d{2}-\d{2}$/.test(saved.from)&&/^\d{4}-\d{2}-\d{2}$/.test(saved.to)&&saved.from<=saved.to;
-  
-  const choice=valid?saved:null;
-  if(choice){$("from").value=choice.from;$("to").value=choice.to;}
+  const currentDay=berlinToday();
+  const valid=saved&&/^\d{4}-\d{2}-\d{2}$/.test(saved.from)&&saved.from<=currentDay;
+  $("from").value=valid?saved.from:defaultFrom;
+  $("to").value=currentDay;
   if(!expenseLoadError)saveRangePreference();
  }
  function chooseReviewRange(from,to){rangeManuallyChosen=true;$("from").value=from;$("to").value=to;saveRangePreference();clearDetails();renderOverview();}
