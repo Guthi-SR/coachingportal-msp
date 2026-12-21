@@ -733,7 +733,7 @@ $("export-coaches").addEventListener("click",exportBatchCoaches);
   const complete=matches.every(Boolean);
   const exactGroups=complete&&[...groups].every(([r,keys])=>{const entries=reviewEntries(r);return entries.length===keys.size&&entries.every(e=>keys.has(String(e[0])))&&r.submitted_cents!=null;});
   const amount=exactGroups?[...groups.keys()].reduce((s,r)=>s+Number(r.submitted_cents),0)/100:null;
-  return {received:complete?"Ja":"Nein",amount,checked:matches.every(m=>m?.unchanged&&["checked","approved","paid"].includes(m.record.status))?"Ja":"Nein",note:exactGroups?"Mehrere gespeicherte Abrechnungen für die enthaltenen Spiele.":"Abrechnung nur teilweise zugeordnet; Bogenbetrag nicht automatisch übertragen, um Doppelzählung zu vermeiden."};
+  return {received:complete?"Ja":"Nein",amount,checked:matches.every(m=>m?.unchanged&&["checked","approved","paid"].includes(m.record.status))?"Ja":"Nein",note:exactGroups?"Mehrere gespeicherte Abrechnungen für die enthaltenen Spiele.":"Abrechnung nur teilweise zugeordnet; Abrechnungsbetrag nicht automatisch übertragen, um Doppelzählung zu vermeiden."};
  }
  async function exportBilling(){
   const {from,to}=effectiveRange(),status=$("coach-export-status"),button=$("export-billing");
@@ -745,13 +745,13 @@ $("export-coaches").addEventListener("click",exportBatchCoaches);
   try{
    const ExcelJS=await loadExcelLibrary(),book=new ExcelJS.Workbook();book.creator="Coachingportal MSP";book.title="Coaching-Auswertung zur Abrechnung";book.calcProperties.fullCalcOnLoad=true;
    const sheet=book.addWorksheet("Abrechnung",{pageSetup:{paperSize:9,orientation:"landscape",fitToPage:true,fitToWidth:1,fitToHeight:1}});
-   sheet.columns=[32,13,19,19,18,18,15,18,15].map(width=>({width}));
+   sheet.columns=[32,13,19,19,18,18,21,21,21].map(width=>({width}));
    sheet.mergeCells("A1:I1");sheet.getCell("A1").value=book.title;sheet.getCell("A1").font={size:16,bold:true,color:{argb:"FFFFFFFF"}};sheet.getCell("A1").fill={type:"pattern",pattern:"solid",fgColor:{argb:"FF142B46"}};sheet.getRow(1).height=30;
    sheet.getCell("A3").value="Zeitraum";sheet.mergeCells("B3:I3");sheet.getCell("B3").value=dateDE(from)+" – "+dateDE(to);
    sheet.getCell("A4").value="Auswahl";sheet.mergeCells("B4:I4");sheet.getCell("B4").value=items.length+" Coaches mit Spielen im Zeitraum";
    sheet.getCell("A5").value="Testspiele ausgeschlossen";sheet.getCell("B5").value="Ja";
    sheet.mergeCells("A6:I6");sheet.getCell("A6").value="Ohne zukünftige Planwerte. Fehlende Kilometer: Sollbetrag unvollständig. G–I können in Excel geändert werden; keine Rückspeicherung ins Portal.";sheet.getCell("A6").alignment={wrapText:true,vertical:"middle"};sheet.getRow(6).height=30;
-   const headers=["Coach / Beobachter","Spiele gesamt","Kilometer gesamt","Kilometergeld (€)","Spesen gesamt (€)","Summe gesamt (€)","Bogen erhalten","Summe Bogen (€)","Bogen geprüft"];
+   const headers=["Coach / Beobachter","Spiele gesamt","Kilometer gesamt","Kilometergeld (€)","Spesen gesamt (€)","Summe gesamt (€)","Abrechnung erhalten","Summe Abrechnung (€)","Abrechnung geprüft"];
    const heading=sheet.getRow(7);heading.values=headers;heading.height=30;heading.eachCell(c=>{c.font={bold:true,color:{argb:"FFFFFFFF"}};c.fill={type:"pattern",pattern:"solid",fgColor:{argb:"FF142B46"}};c.alignment={wrapText:true,vertical:"middle",horizontal:"center"}});
    const totals=[0,0,0,0,0,0];let missing=0,amountCount=0;
    for(const [i,item] of items.entries()){
@@ -770,7 +770,7 @@ $("export-coaches").addEventListener("click",exportBatchCoaches);
    for(const [i,col] of ["B","C","D","E","F","H"].entries())total.getCell(col).value={formula:"SUM("+col+"8:"+col+end+")",result:Math.round(totals[i]*100)/100};
    total.eachCell(c=>{c.font={bold:true,color:{argb:"FF142B46"}};c.fill={type:"pattern",pattern:"solid",fgColor:{argb:"FFE8F0F8"}};});total.height=24;
    sheet.getColumn(2).numFmt="0";sheet.getColumn(3).numFmt='0.00" km"';for(const c of [4,5,6,8])sheet.getColumn(c).numFmt='€ #,##0.00';
-   const last=end+2;sheet.mergeCells("A"+last+":I"+last);sheet.getCell("A"+last).value=(missing?euroNote(missing)+" ":"")+(amountCount<items.length?"Bogenbeträge fehlen oder sind nicht eindeutig zuordenbar; Summe enthält nur erfasste Beträge.":"");sheet.getCell("A"+last).alignment={wrapText:true};sheet.getRow(last).height=28;
+   const last=end+2;sheet.mergeCells("A"+last+":I"+last);sheet.getCell("A"+last).value=(missing?euroNote(missing)+" ":"")+(amountCount<items.length?"Abrechnungsbeträge fehlen oder sind nicht eindeutig zuordenbar; Summe enthält nur erfasste Beträge.":"");sheet.getCell("A"+last).alignment={wrapText:true};sheet.getRow(last).height=28;
    sheet.views=[{state:"frozen",ySplit:7}];sheet.autoFilter={from:"A7",to:"I"+end};
    const bytes=await book.xlsx.writeBuffer(),blob=new Blob([bytes],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="Coaching_Auswertung_zur_Abrechnung_"+from+"_bis_"+to+".xlsx";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);status.textContent="Abrechnungs-Excel erstellt.";
   }catch(error){status.textContent="Abrechnungsexport fehlgeschlagen: "+error.message}finally{button.textContent=label;updateCoachExportStatus()}
