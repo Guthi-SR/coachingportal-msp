@@ -1,4 +1,4 @@
-<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DFBnet-Spiele</title><style>body{font:16px system-ui;margin:0;background:#f3f6fa;color:#142b46}header{background:#142b46;color:white;padding:22px}main{max-width:1200px;margin:auto;padding:20px}article{background:white;border:1px solid #dce5ee;border-radius:10px;padding:14px;margin:10px 0}a{color:#142b46}input{padding:10px;font:inherit;max-width:90%}p{margin:8px 0}</style><header>Coachingportal MSP</header><main><a href="/spiele.html">← Beobachtungsspiele</a><h1>Normale DFBnet-Spiele</h1><p>Ohne Beobachtungsbogen; eine Übernahme erfolgt erst nach Bestätigung in der Spielanlage.</p><label>Spiele suchen <input id="query" type="search"></label> <label>Sortierung <select id="sort" style="padding:10px;font:inherit"><option value="desc">Datum – neueste zuerst</option><option value="asc">Datum – älteste zuerst</option><option value="ref">Schiedsrichter – A bis Z</option></select></label><p id="status" role="status">Wird geladen …</p><div id="list"></div></main><script type="module">
+<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DFBnet-Spiele</title><style>body{font:16px system-ui;margin:0;background:#f3f6fa;color:#142b46}header{background:#142b46;color:white;padding:22px}main{max-width:1200px;margin:auto;padding:20px}article{background:white;border:1px solid #dce5ee;border-radius:10px;padding:14px;margin:10px 0}a{color:#142b46}input{padding:10px;font:inherit;max-width:90%}p{margin:8px 0}</style><header>Coachingportal MSP</header><main><a href="/spiele.html">← Beobachtungsspiele</a><h1>Normale DFBnet-Spiele</h1><p>Ohne Beobachtungsbogen; eine Übernahme erfolgt erst nach Bestätigung in der Spielanlage.</p><label>Spiele suchen <input id="query" type="search"></label> <label>Schiedsrichtergruppe <select id="group" style="padding:10px;font:inherit"><option value="all">Alle</option><option value="talent">Talentschmiede</option><option value="newcomer">Neulinge</option><option value="ewk">Bezirk (EWK)</option></select></label> <label>Sortierung <select id="sort" style="padding:10px;font:inherit"><option value="desc">Datum – neueste zuerst</option><option value="asc">Datum – älteste zuerst</option><option value="ref">Schiedsrichter – A bis Z</option></select></label><p id="status" role="status">Wird geladen …</p><div id="list"></div></main><script type="module">
 import {sb,requireAdmin} from "/portal-workflow.js";
 import {readGames,readPeople} from "/einsatzstatistik-data.js";
 import {name} from "/einsatzstatistik-core.js";
@@ -10,16 +10,19 @@ try{
  for(let i=0;;i+=500){const {data,error}=await sb.from("portal_games").select("game_key").eq("owner_id",user.id).order("game_key").range(i,i+499);if(error)throw error;for(const g of data)existing.add(String(g.game_key));if(data.length<500)break;}
  const names=new Map(people.filter(p=>p.kind==="referee").map(p=>[String(p.id),name(p)]));
  const roles=[["sr_id","SR"],["sra1_id","SRA 1"],["sra2_id","SRA 2"]];
+ const yes=v=>v===true||v==="ja";
+ const groups=new Map(people.filter(p=>p.kind==="referee").map(p=>[String(p.id),yes(p.newcomer)?"newcomer":yes(p.ewk)?"ewk":"talent"]));
  const byDate=(a,b)=>String(b.game_date).localeCompare(String(a.game_date));
  const refereeName=g=>roles.map(([k])=>names.get(String(g[k]))).find(Boolean)||"";
  const compare=(a,b)=>$("sort").value==="asc"?-byDate(a,b):$("sort").value==="ref"?((!refereeName(a))-(!refereeName(b))||refereeName(a).localeCompare(refereeName(b),"de",{sensitivity:"base"})||byDate(a,b)):byDate(a,b);
  const render=()=>{const q=$("query").value.trim().toLowerCase();$("list").replaceChildren();let count=0;
  for(const g of [...games].sort(compare)){
+ if($("group").value!=="all"&&!roles.some(([k])=>groups.get(String(g[k]))===$("group").value))continue;
  const refs=roles.map(([k,l])=>names.has(String(g[k]))?l+": "+names.get(String(g[k])):"").filter(Boolean).join(" · ");
  const title=g.game_date.split("-").reverse().join(".")+" · "+g.home_team+" – "+g.away_team;
  if(![title,refs,g.game_key,g.game_status].join(" ").toLowerCase().includes(q))continue;
  count++;const card=document.createElement("article");const h=document.createElement("strong");h.textContent=title;const p=document.createElement("p");p.textContent=g.game_key+" · "+g.game_status+" · "+refs;card.append(h,p);
  if(existing.has(String(g.game_key))){const note=document.createElement("p");note.textContent="Bereits als Beobachtungsspiel angelegt";card.append(note);}else{const a=document.createElement("a");a.href="/spiele-anlegen.html?dfbnet="+encodeURIComponent(g.game_key);a.textContent="Als Beobachtungsspiel übernehmen";card.append(a);} $("list").append(card);}
- $("status").textContent=count+" DFBnet-Spiele";};$("query").oninput=render;$("sort").onchange=render;render();
+ $("status").textContent=count+" DFBnet-Spiele";};$("query").oninput=render;$("sort").onchange=render;$("group").onchange=render;render();
 }catch(e){$("status").textContent="Laden fehlgeschlagen: "+e.message;}
 </script><script type="module" src="/portal-ui.js"></script></html>
