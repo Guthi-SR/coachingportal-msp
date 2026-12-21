@@ -13,8 +13,8 @@
 <div class="picked" aria-live="polite"><strong id="count">0 ausgewählt</strong><ul id="picked"></ul></div></div>
 <div class="panel"><h2>Nachricht</h2><label for="template">Textvorlage (optional)</label><select id="template"><option value="">Freier Text</option></select><p class="small">Es werden nur Textvorlagen ohne spiel- oder personenbezogene Platzhalter angeboten.</p>
 <label for="message">Nachrichtentext</label><textarea id="message" rows="9" placeholder="Deine Nachricht an die ausgewählten Personen …"></textarea>
-<div class="notice">Wähle Schiedsrichter aus und klicke auf „Nachricht über WhatsApp“. Jede unterschiedliche Untergruppe wird nur einmal berücksichtigt; öffne die weiteren Gruppen nacheinander. Der Nachrichtentext wird nach Möglichkeit kopiert. Du kannst auch für jede Person auf „WhatsApp schreiben“ klicken: Die passende Untergruppe wird direkt geöffnet. Wenn ein Nachrichtentext eingegeben ist, wird er nach Möglichkeit kopiert und kann in WhatsApp eingefügt und gesendet werden. Ohne hinterlegten Untergruppenlink ist das direkte Öffnen nicht möglich.</div>
-<div class="actions"><button type="button" class="primary" id="group-start" disabled>Nachricht über WhatsApp</button><button type="button" id="group-next" hidden>Nächste Untergruppe öffnen</button></div><p id="group-progress" class="small" role="status"></p>
+<div class="notice">Der Nachrichtentext wird an WhatsApp übergeben. Dort wählst du die gewünschte Untergruppe selbst aus und bestätigst das Senden. Eine automatische Gruppenauswahl ist dabei nicht möglich.</div>
+<div class="actions"><button type="button" class="primary" id="group-start" disabled>Text über WhatsApp teilen</button></div><p id="group-progress" class="small" role="status"></p>
 <p id="action-status" role="status" class="small"></p>
 </div></div></section></main></div>
 <script type="module">
@@ -27,18 +27,10 @@ const selectedPeople=()=>people.filter(p=>selected.has(p.key));
 const roleLabel=p=>p.roles.map(v=>({referee:"Schiedsrichter",coach:"Coach",pate:"Pate"}[v])).join(" / ");
 function refresh(){
  $("count").textContent=selected.size+" ausgewählt";$("picked").replaceChildren();
- for(const p of selectedPeople()){const li=document.createElement("li");li.textContent=p.name+" · "+roleLabel(p);const href=groupLinks.get(p.key);if(href){const a=document.createElement("a");a.href=href;a.target="_blank";a.rel="noopener noreferrer";a.textContent="WhatsApp schreiben";a.style.cssText="display:inline-block;margin:4px 0 7px;min-height:36px;padding:8px 10px;border:1px solid #bccad7;border-radius:7px;background:#f4f7fa;color:#142b46;text-decoration:none";a.onclick=()=>copyGroupMessage();li.append(a)}else{const hint=document.createElement("span");hint.className="role";hint.textContent="Kein Gruppenlink hinterlegt";li.append(hint)}$("picked").append(li)}
- const text=$("message").value.trim(),valid=!!text&&selected.size>0;
- const groups=new Set(selectedPeople().map(p=>groupLinks.get(p.key)).filter(Boolean));
- $("group-start").disabled=!valid||!groups.size;
- $("group-start").textContent="Nachricht über WhatsApp"+(groups.size>1?" ("+groups.size+" Untergruppen)":"");
+ for(const p of selectedPeople()){const li=document.createElement("li");li.textContent=p.name+" · "+roleLabel(p);$("picked").append(li)}
+ const valid=!!$("message").value.trim()&&selected.size>0;
+ $("group-start").disabled=!valid;
  $("select-visible").disabled=!visiblePeople().length;$("clear").disabled=!selected.size;
-}
-async function copyGroupMessage(){
- const text=$("message").value.trim();
- if(!text)return;
- try{await navigator.clipboard.writeText(text);$("action-status").textContent="Text kopiert. In der WhatsApp-Gruppe einfügen und senden."}
- catch{$("action-status").textContent="Text konnte nicht automatisch kopiert werden. Bitte bei Bedarf über „Text kopieren“ kopieren."}
 }
 function renderPeople(){
  $("people").replaceChildren();const rows=visiblePeople();
@@ -50,27 +42,16 @@ $("search").oninput=renderPeople;$("role-filter").onchange=renderPeople;
 $("select-visible").onclick=()=>{for(const p of visiblePeople())selected.add(p.key);renderPeople()};
 $("clear").onclick=()=>{selected.clear();renderPeople()};
 $("message").oninput=refresh;
-function openNextGroup(){
- if(groupIndex>=groupQueue.length){$("group-next").hidden=true;$("group-progress").textContent="Alle Untergruppen geöffnet. Bitte den eingefügten Text jeweils selbst senden.";return}
- const url=groupQueue[groupIndex++];
- // Opening the link must happen synchronously from the button click, otherwise popup blockers may prevent it.
- window.open(url,"_blank","noopener,noreferrer");
- const remaining=groupQueue.length-groupIndex;
- $("group-progress").textContent=groupIndex+" von "+groupQueue.length+" Untergruppen geöffnet. Text in WhatsApp einfügen und Versand selbst bestätigen.";
- $("group-next").hidden=!remaining;
- $("group-next").textContent="Nächste Untergruppe öffnen ("+remaining+" übrig)";
-}
-$("group-start").onclick=()=>{
- const text=$("message").value.trim();if(!text)return;
- groupQueue=[...new Set(selectedPeople().map(p=>groupLinks.get(p.key)).filter(Boolean))];
- groupIndex=0;
- if(!groupQueue.length)return;
- // Copy is best-effort; the group URL cannot carry a prefilled message or send it.
- navigator.clipboard?.writeText(text).then(()=>{$("action-status").textContent="Nachrichtentext kopiert: in WhatsApp einfügen und senden."}).catch(()=>{$("action-status").textContent="Bitte den Nachrichtentext manuell kopieren."});
- openNextGroup();
+$("group-start").onclick=async()=>{
+ const text=$("message").value.trim();if(!text||!selected.size)return;
+ // Native share opens the OS share sheet; WhatsApp recipients are selected by the user.
+ if(typeof navigator.share==="function"){
+  try{await navigator.share({text});$("action-status").textContent="Text an die Teilen-Funktion übergeben. Untergruppe in WhatsApp auswählen und selbst senden.";return}
+  catch(e){if(e.name==="AbortError"){$("action-status").textContent="Teilen abgebrochen.";return}}
+ }
+ const a=document.createElement("a");a.href="https://wa.me/?text="+encodeURIComponent(text);a.target="_blank";a.rel="noopener noreferrer";document.body.append(a);a.click();a.remove();
+ $("action-status").textContent="WhatsApp mit vorbereitetem Text geöffnet. Untergruppe selbst auswählen und senden.";
 };
-$("group-next").onclick=()=>{copyGroupMessage();openNextGroup()};
-
 $("template").onchange=()=>{const t=templates.find(x=>x.id===$("template").value);if(t){if($("message").value.trim()&&$("message").value!==t.body&&!confirm("Aktuellen Text durch diese Vorlage ersetzen?")){$("template").value="";return}$("message").value=t.body}refresh()};
 try{
  const {user}=await requireAdmin();
