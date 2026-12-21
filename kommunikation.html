@@ -13,13 +13,14 @@
 <div class="picked" aria-live="polite"><strong id="count">0 ausgewählt</strong><ul id="picked"></ul></div></div>
 <div class="panel"><h2>Nachricht</h2><label for="template">Textvorlage (optional)</label><select id="template"><option value="">Freier Text</option></select><p class="small">Es werden nur Textvorlagen ohne spiel- oder personenbezogene Platzhalter angeboten.</p>
 <label for="message">Nachrichtentext</label><textarea id="message" rows="9" placeholder="Deine Nachricht an die ausgewählten Personen …"></textarea>
-<div class="notice">Bei einem hinterlegten Gruppenlink kannst du für jede ausgewählte Person auf „WhatsApp schreiben“ klicken: Die passende Untergruppe wird direkt geöffnet. Wenn ein Nachrichtentext eingegeben ist, wird er nach Möglichkeit kopiert und kann in WhatsApp eingefügt und gesendet werden. Ohne Link nutzt du „WhatsApp öffnen“ und wählst die Empfänger dort aus.</div>
-<div class="actions"><button type="button" class="primary" id="open-wa" disabled>WhatsApp öffnen</button><button type="button" id="native-share" disabled>Text teilen</button><button type="button" id="copy" disabled>Text kopieren</button></div><p id="action-status" role="status" class="small"></p>
+<div class="notice">Für mehrere ausgewählte Schiedsrichter kannst du „Untergruppen vorbereiten“ nutzen. Jede unterschiedliche Untergruppe wird nur einmal berücksichtigt; öffne die weiteren Gruppen nacheinander. Der Nachrichtentext wird nach Möglichkeit kopiert. Alternativ kannst du für jede Person auf „WhatsApp schreiben“ klicken: Die passende Untergruppe wird direkt geöffnet. Wenn ein Nachrichtentext eingegeben ist, wird er nach Möglichkeit kopiert und kann in WhatsApp eingefügt und gesendet werden. Ohne Link nutzt du „WhatsApp öffnen“ und wählst die Empfänger dort aus.</div>
+<div class="actions"><button type="button" class="primary" id="group-start" disabled>Untergruppen vorbereiten</button><button type="button" id="group-next" hidden>Nächste Untergruppe öffnen</button></div><p id="group-progress" class="small" role="status"></p>
+<div class="actions"><button type="button" id="open-wa" disabled>WhatsApp öffnen</button><button type="button" id="native-share" disabled>Text teilen</button><button type="button" id="copy" disabled>Text kopieren</button></div><p id="action-status" role="status" class="small"></p>
 </div></div></section></main></div>
 <script type="module">
 import {sb,requireAdmin} from "/portal-workflow.js";
 const $=id=>document.getElementById(id);
-let people=[],templates=[];const selected=new Set(),groupLinks=new Map();
+let people=[],templates=[],groupQueue=[],groupIndex=0;const selected=new Set(),groupLinks=new Map();
 const normalize=s=>String(s||"").toLocaleLowerCase("de").normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/ß/g,"ss");
 const visiblePeople=()=>people.filter(p=>($("role-filter").value==="all"||p.roles.includes($("role-filter").value))&&normalize(p.name).includes(normalize($("search").value.trim())));
 const selectedPeople=()=>people.filter(p=>selected.has(p.key));
@@ -28,6 +29,9 @@ function refresh(){
  $("count").textContent=selected.size+" ausgewählt";$("picked").replaceChildren();
  for(const p of selectedPeople()){const li=document.createElement("li");li.textContent=p.name+" · "+roleLabel(p);const href=groupLinks.get(p.key);if(href){const a=document.createElement("a");a.href=href;a.target="_blank";a.rel="noopener noreferrer";a.textContent="WhatsApp schreiben";a.style.cssText="display:inline-block;margin:4px 0 7px;min-height:36px;padding:8px 10px;border:1px solid #bccad7;border-radius:7px;background:#f4f7fa;color:#142b46;text-decoration:none";a.onclick=()=>copyGroupMessage();li.append(a)}else{const hint=document.createElement("span");hint.className="role";hint.textContent="Kein Gruppenlink hinterlegt";li.append(hint)}$("picked").append(li)}
  const text=$("message").value.trim(),valid=!!text&&selected.size>0;
+ const groups=new Set(selectedPeople().map(p=>groupLinks.get(p.key)).filter(Boolean));
+ $("group-start").disabled=!valid||!groups.size;
+ $("group-start").textContent="Untergruppen vorbereiten ("+groups.size+" verschiedene)";
  $("open-wa").disabled=!valid;$("copy").disabled=!valid;
  $("native-share").disabled=!valid||typeof navigator.share!=="function";
  $("select-visible").disabled=!visiblePeople().length;$("clear").disabled=!selected.size;
@@ -48,6 +52,27 @@ $("search").oninput=renderPeople;$("role-filter").onchange=renderPeople;
 $("select-visible").onclick=()=>{for(const p of visiblePeople())selected.add(p.key);renderPeople()};
 $("clear").onclick=()=>{selected.clear();renderPeople()};
 $("message").oninput=refresh;
+function openNextGroup(){
+ if(groupIndex>=groupQueue.length){$("group-next").hidden=true;$("group-progress").textContent="Alle Untergruppen geöffnet. Bitte den eingefügten Text jeweils selbst senden.";return}
+ const url=groupQueue[groupIndex++];
+ // Opening the link must happen synchronously from the button click, otherwise popup blockers may prevent it.
+ window.open(url,"_blank","noopener,noreferrer");
+ const remaining=groupQueue.length-groupIndex;
+ $("group-progress").textContent=groupIndex+" von "+groupQueue.length+" Untergruppen geöffnet. Text in WhatsApp einfügen und Versand selbst bestätigen.";
+ $("group-next").hidden=!remaining;
+ $("group-next").textContent="Nächste Untergruppe öffnen ("+remaining+" übrig)";
+}
+$("group-start").onclick=()=>{
+ const text=$("message").value.trim();if(!text)return;
+ groupQueue=[...new Set(selectedPeople().map(p=>groupLinks.get(p.key)).filter(Boolean))];
+ groupIndex=0;
+ if(!groupQueue.length)return;
+ // Copy is best-effort; the group URL cannot carry a prefilled message or send it.
+ navigator.clipboard?.writeText(text).then(()=>{$("action-status").textContent="Nachrichtentext kopiert: in WhatsApp einfügen und senden."}).catch(()=>{$("action-status").textContent="Text bitte über „Text kopieren“ kopieren."});
+ openNextGroup();
+};
+$("group-next").onclick=()=>{copyGroupMessage();openNextGroup()};
+
 $("template").onchange=()=>{const t=templates.find(x=>x.id===$("template").value);if(t){if($("message").value.trim()&&$("message").value!==t.body&&!confirm("Aktuellen Text durch diese Vorlage ersetzen?")){$("template").value="";return}$("message").value=t.body}refresh()};
 $("open-wa").onclick=()=>{
  const text=$("message").value.trim();if(!selected.size||!text)return;
