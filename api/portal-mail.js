@@ -23,7 +23,7 @@ export default async function handler(req,res){
   if(!token)return json(res,401,{error:"Bitte anmelden."});
   const{user,profile}=await account(token);
   const{gameKey,kind,subject,body,testMode=false,testRecipient="admin",testConfirmed=false,recipientOverride=null,recipientOverrideConfirmed=false}=req.body||{};
-  if(!["bogen_versendet","coach_erinnerung"].includes(kind)||typeof gameKey!=="string"||gameKey.length>100)return json(res,400,{error:"Ungültiger Versandauftrag."});
+  if(!["bogen_versendet","coach_erinnerung","spiel_nachricht_sr","spiel_nachricht_coach"].includes(kind)||typeof gameKey!=="string"||gameKey.length>100)return json(res,400,{error:"Ungültiger Versandauftrag."});
   if(typeof subject!=="string"||!subject.trim()||subject.length>200||typeof body!=="string"||!body.trim()||body.length>20000)return json(res,400,{error:"Betreff oder Nachricht ungültig."});
   const records=await supa("portal_games?owner_id=eq."+encodeURIComponent(user.id)+"&game_key=eq."+encodeURIComponent(gameKey)+"&select=*",token);
   const g=records[0];if(!g)return json(res,404,{error:"Spiel nicht gefunden."});
@@ -32,8 +32,12 @@ export default async function handler(req,res){
   if(g.is_test===true&&!["admin","assigned"].includes(testRecipient))return json(res,400,{error:"Ungültiger Testempfänger."});
   // The assigned referee's master record is authoritative for all games.
   // Explicitly linked person ID and owner prevent matching the wrong recipient.
-  let assignedRecipient=kind==="bogen_versendet"?g.referee_email:g.coach_email;
-  if(kind==="bogen_versendet"&&g.referee_id){
+  const isMessage=kind.startsWith("spiel_nachricht_");
+  const isRef=kind==="bogen_versendet"||kind==="spiel_nachricht_sr";
+  if(isMessage&&g.is_test)return json(res,409,{error:"Für Testspiele nicht verfügbar."});
+  if(isMessage&&!(isRef?g.referee_id:g.coach_id))return json(res,422,{error:"Empfänger nicht zugeordnet."});
+  let assignedRecipient=isRef?g.referee_email:g.coach_email;
+  if(isRef&&g.referee_id){
    const people=await supa("portal_people?owner_id=eq."+encodeURIComponent(user.id)+"&kind=eq.referee&person_id=eq."+encodeURIComponent(g.referee_id)+"&select=details&limit=1",token);
    const details=people[0]?.details||{};
    const masterAddress=details.mail||details.email;
@@ -64,7 +68,7 @@ export default async function handler(req,res){
    if(bytes.length>12*1024*1024)return json(res,413,{error:"PDF ist für den E-Mail-Anhang zu groß."});
    attachments.push({filename:docs[0].file_name||"Beobachtungsbogen.pdf",content:bytes.toString("base64")});
    }
-  }else{
+  }else if(kind==="coach_erinnerung"){
    const today=new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Berlin",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
    const deadline=new Date(Date.parse(today+"T12:00:00Z")-3*86400000).toISOString().slice(0,10);
    if(!isTest&&(!g.match_date||g.match_date>deadline||!g.coach_id||g.pdf_id||g.received_at||g.sent_at||g.sent_manual_at||["eingegangen","in_bearbeitung","geprueft","zurueck_beobachter"].includes(g.review_status)))return json(res,409,{error:"Erinnerungen sind erst drei Tage nach dem Spiel bei noch fehlendem Bogen möglich."});
@@ -75,6 +79,7 @@ export default async function handler(req,res){
    const finalBody=isTest?"TESTNACHRICHT – Coachingportal MSP\nDies ist eine ausdrücklich angeforderte Test-E-Mail.\nKeine echte Spieleinteilung oder offizielle Meldung.\n\n"+body.trim():body.trim();
    result=await deliverMail({to:recipient,subject:finalSubject,text:finalBody,attachments});
   }catch(e){return json(res,502,{error:"STRATO-SMTP: "+String(e?.message||"Versand fehlgeschlagen").slice(0,300)})}
+  if(isMessage)return json(res,200,{ok:true,id:result.id||null});
   const now=new Date().toISOString();
   const patch=kind==="bogen_versendet"?{sent_at:now,updated_at:now}:{coach_reminder_at:now,updated_at:now};
   try{
