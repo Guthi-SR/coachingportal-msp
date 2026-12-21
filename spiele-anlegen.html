@@ -90,7 +90,24 @@ function refreshObservationOptions(source){
 }
 $("expense-type").addEventListener("change",()=>refreshObservationOptions("expense"));
 $("observation-type").addEventListener("change",()=>refreshObservationOptions("observation"));
-refreshObservationOptions("initial");$("create-test-game").addEventListener("click",()=>{
+refreshObservationOptions("initial");
+const importedKey=new URLSearchParams(location.search).get("dfbnet");
+if(importedKey){
+ $("manual-save").disabled=true;
+ try{
+ const {data:g,error}=await sb.from("portal_dfbnet_games").select("*").eq("owner_id",user.id).eq("game_key",importedKey).single();
+ if(error)throw error;
+ const {data:existing,error:checkError}=await sb.from("portal_games").select("game_key").eq("owner_id",user.id).eq("game_key",importedKey).maybeSingle();
+ if(checkError)throw checkError;
+ for(const [field,value] of Object.entries({"game-id":g.game_key,"game-id-display":g.game_key,"match-date":g.game_date,"home":g.home_team,"away":g.away_team}))$(field).value=value||"";
+ const candidates=[...new Set([g.sr_id,g.sra1_id,g.sra2_id].filter(Boolean).map(String))];
+ if(candidates.length===1)$("referee").value=candidates[0];
+ const notice=existing?"Dieses Spiel ist bereits als Beobachtungsspiel vorhanden.":"DFBnet-Spiel übernommen. Bitte beobachtete Person, Beobachtungsart, Coach und fehlende Spieldaten ergänzen. Noch nicht gespeichert.";
+ $("search-result").textContent=notice;
+ $("manual-save").disabled=!!existing;
+ }catch(e){$("search-result").textContent="DFBnet-Übernahme fehlgeschlagen: "+e.message;}
+}
+$("create-test-game").addEventListener("click",()=>{
  const email=String(user.email||"").trim().toLowerCase();
  const mine=staff.filter(p=>String(p.email||p.mail||"").trim().toLowerCase()===email&&eligibleStaff(staff,"coaching_gruppe").some(c=>String(c.id)===String(p.id)));
  if(mine.length!==1){$("status").textContent="Dein Coach-Profil konnte nicht eindeutig automatisch zugeordnet werden. Testspiel nicht angelegt.";return;}
