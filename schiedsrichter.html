@@ -425,15 +425,8 @@ if(!user){
         detailsGrid.append(extra);more.append(detailsGrid);
         const quickLinks=document.createElement("div");quickLinks.className="ref-quick-links";const analysisLink=document.createElement("a");analysisLink.className="edit";analysisLink.href="/pdf-auswerten.html?referee="+encodeURIComponent(r.id);analysisLink.textContent="Coaching-Zusammenfassung";if(!novice)quickLinks.append(analysisLink);
         const gamesLink=document.createElement("a");gamesLink.className="edit";gamesLink.href="/spiele.html?"+(novice?"filter=paten&":"")+"referee="+encodeURIComponent(r.id);gamesLink.textContent=novice?"Zeig mir Patenspiele":"Zeig mir Beobachtungen";quickLinks.append(gamesLink);
-        const dfbLink=document.createElement("button");dfbLink.type="button";dfbLink.className="edit";dfbLink.textContent="Zeig mir Spiele";quickLinks.append(dfbLink);
-        const dfbList=document.createElement("section");dfbList.className="ref-panel";dfbList.hidden=true;
-        dfbLink.addEventListener("click",e=>{e.stopPropagation();dfbList.hidden=!dfbList.hidden;dfbLink.setAttribute("aria-expanded",String(!dfbList.hidden));});
-        const heading=document.createElement("h3");heading.textContent="DFBnet-Spiele · "+period.textContent;dfbList.append(heading);
-        const rolePairs=[["sr_id","SR"],["sra1_id","SRA 1"],["sra2_id","SRA 2"]];
-        const own=dfbnetGames.filter(g=>dfbnetPass(g)&&rolePairs.some(([k])=>String(g[k])===refId)).sort((a,b)=>b.game_date.localeCompare(a.game_date));
-        if(!own.length){const p=document.createElement("p");p.textContent=available?"Keine absolvierten Spiele im Zeitraum.":dfbnetInfo.textContent;dfbList.append(p);}
-        for(const g of own){const p=document.createElement("p");p.textContent=fmtDfbnet(g.game_date)+" · "+g.home_team+" – "+g.away_team+" · "+rolePairs.filter(([k])=>String(g[k])===refId).map(([,v])=>v).join(", ")+" · "+g.game_status;dfbList.append(p);}
-        more.append(quickLinks,dfbList,noteSection);
+        const dfbLink=document.createElement("a");dfbLink.className="edit";dfbLink.href="/dfbnet-spiele.html?referee="+encodeURIComponent(r.id);dfbLink.textContent="Zeig mir Spiele";quickLinks.append(dfbLink);
+        more.append(quickLinks,noteSection);
         
         const summaryBox=document.createElement("div");summaryBox.className="details ref-summary-docs";const summaryTitle=document.createElement("h3");summaryTitle.textContent="Coaching-Zusammenfassungen";summaryBox.append(summaryTitle);
         const summaryList=document.createElement("div");summaryList.textContent="Wird geladen …";summaryBox.append(summaryList);if(!novice)more.append(summaryBox);
