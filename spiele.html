@@ -179,7 +179,7 @@
 <label for="wa-template">Textvorlage auswählen</label><select id="wa-template" style="width:100%;margin-top:6px"></select>
 <label for="wa-message">Nachricht</label><textarea id="wa-message" rows="8"></textarea>
 <p><strong>PDF:</strong> <span id="wa-file"></span></p>
-<label for="wa-group-link">Einladungslink der Community-Untergruppe (pro Schiedsrichter gespeichert, auf diesem Gerät)</label><input id="wa-group-link" type="url" placeholder="https://chat.whatsapp.com/..." style="width:100%;box-sizing:border-box;margin-top:6px">
+<label for="wa-group-link">Community-Untergruppe (aus den Schiedsrichter-Stammdaten)</label><input id="wa-group-link" type="url" readonly placeholder="Kein Untergruppen-Link hinterlegt" style="width:100%;box-sizing:border-box;margin-top:6px">
 <div class="actions"><button type="button" id="wa-group-open">Untergruppe direkt öffnen</button></div>
 <p class="small">Wähle im Teilen-Menü WhatsApp und die passende Community-Untergruppe. Prüfe Text und PDF vor dem Senden.</p><p id="wa-status" role="status" aria-live="polite"></p>
 <div class="actions" style="flex-wrap:wrap;justify-content:flex-start"><button type="button" class="primary" id="wa-share" disabled>Text und PDF teilen</button><button type="button" id="wa-copy">Text kopieren</button><button type="button" id="wa-file-share" disabled>Nur PDF teilen</button><button type="button" id="wa-download" disabled>PDF herunterladen</button></div>
@@ -1190,10 +1190,19 @@ function waRefresh(){
  $("wa-template").disabled=!!d?.busy;
  $("wa-message").readOnly=!!d?.busy;
 }
-function waGroupKey(g){return "msp-wa-group-"+userId+"-"+String(g.referee_id||g.referee_name||gamePersonName(g,"referee")||g.game_key)}
+
 async function openCommunityDraft(g,doc){
  const d={game:g,templates:waTemplates(),file:null,busy:false};waDraft=d;
- $("wa-group-link").value=localStorage.getItem(waGroupKey(g))||"";
+ $("wa-group-link").value="";
+ $("wa-group-open").disabled=true;
+ if(g.referee_id){
+  sb.from("portal_whatsapp_group_links").select("group_url").eq("owner_id",userId).eq("kind","referee").eq("person_id",String(g.referee_id)).maybeSingle().then(({data,error})=>{
+   if(waDraft!==d)return;
+   if(error){$("wa-status").textContent="Untergruppen-Link konnte nicht geladen werden: "+error.message;return}
+   $("wa-group-link").value=data?.group_url||"";
+   $("wa-group-open").disabled=!data?.group_url;
+  });
+ }
  $("wa-game").textContent=g.home+" – "+g.away+" · "+dateDE(g.match_date);
  $("wa-recipient").textContent="Gruppe für "+(g.referee_name||gamePersonName(g,"referee")||"Nicht zugeordnet");
  $("wa-template").replaceChildren(new Option("Bogenversand (Standard)",""));
@@ -1221,8 +1230,7 @@ async function waShare(fileOnly){
  }catch(e){if(waDraft===d)$("wa-status").textContent=e.name==="AbortError"?"Teilen abgebrochen oder kein Teilenziel verfügbar.":"Teilen nicht möglich. Nutze Text kopieren und PDF einzeln teilen oder herunterladen."}
  finally{d.busy=false;if(waDraft===d)waRefresh()}
 }
-$("wa-group-open").onclick=()=>{const d=waDraft;if(!d)return;const url=$("wa-group-link").value.trim();if(!/^https:\/\/chat\.whatsapp\.com\/[A-Za-z0-9_-]+(?:\?.*)?$/.test(url)){$("wa-status").textContent="Bitte einen gültigen WhatsApp-Gruppeneinladungslink eintragen.";return}localStorage.setItem(waGroupKey(d.game),url);window.open(url,"_blank","noopener,noreferrer");$("wa-status").textContent="Untergruppen-Link geöffnet. Text und PDF bitte separat über die Teilen-Funktion übergeben; Versand selbst bestätigen."};
-$("wa-group-link").onchange=()=>{const d=waDraft;if(!d)return;const url=$("wa-group-link").value.trim();if(!url){localStorage.removeItem(waGroupKey(d.game));return}if(/^https:\/\/chat\.whatsapp\.com\/[A-Za-z0-9_-]+(?:\?.*)?$/.test(url))localStorage.setItem(waGroupKey(d.game),url)};
+$("wa-group-open").onclick=()=>{const d=waDraft;if(!d)return;const url=$("wa-group-link").value.trim();if(!/^https:\/\/chat\.whatsapp\.com\/[A-Za-z0-9_-]+(?:\?.*)?$/.test(url)){$("wa-status").textContent="Bitte einen gültigen WhatsApp-Gruppeneinladungslink eintragen.";return}window.open(url,"_blank","noopener,noreferrer");$("wa-status").textContent="Untergruppen-Link geöffnet. Text und PDF bitte separat über die Teilen-Funktion übergeben; Versand selbst bestätigen."};
 $("wa-template").onchange=()=>{waMessage();waRefresh()};
 $("wa-message").oninput=waRefresh;
 $("wa-share").onclick=()=>waShare(false);$("wa-file-share").onclick=()=>waShare(true);
