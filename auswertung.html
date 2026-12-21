@@ -128,6 +128,7 @@ td,th{padding:13px;border-bottom:1px solid #e4e8ee;text-align:left}tr:last-child
  <div class="coach-batch-actions">
   <button type="button" id="export-coaches" disabled>Auswahl als Excel exportieren (.xlsx)</button>
    <button type="button" id="export-billing" class="secondary" disabled>Coaching-Auswertung zur Abrechnung (.xlsx)</button>
+   <button type="button" id="export-billing-pdf" class="secondary" disabled>Coaching-Auswertung zur Abrechnung (.pdf)</button>
   <button type="button" id="copy-coach-emails" class="secondary" disabled>E-Mail-Adressen kopieren</button>
   <span id="coach-email-status" role="status" aria-live="polite"></span>
   <span id="coach-selection-count"></span>
@@ -165,7 +166,7 @@ import{requireAdmin,sb,dateDE}from"/portal-workflow.js";
 import{cloudPeople}from"/portal-people.js";
 const $=id=>document.getElementById(id);
 let games=[],coaches=[],lastResult=null,excelLibraryPromise=null,selectedCoachId=null;
-let coachScope="played",selectedCoachIds=new Set();
+let coachScope="played",selectedCoachIds=new Set(),billingExportBusy=false;
 let expenseOwner=null,expenseReviews=new Map(),expenseLoadError=null,expenseBusy=false;
 const berlinToday=()=>new Intl.DateTimeFormat("sv-SE",{timeZone:"Europe/Berlin",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
 const today=berlinToday(),year=Number(today.slice(0,4)),seasonYear=year-(today.slice(5)<"07-01"?1:0);
@@ -237,7 +238,30 @@ function distance(s){
 function labelKm(value){return value.toLocaleString("de-DE",{maximumFractionDigits:2})+" km"}
 function expenseLabel(type){return ({pateneinsatz:"Pateneinsatz",coaching_gruppe:"Coaching Gruppe",coaching_ksa:"Coaching KSA"})[type]||"Coaching Gruppe"}
 function expenseRate(type){return type==="pateneinsatz"?20:30}
-function gameCompensation(game){const entered=distance(game.kilometers_text);const planned=game.match_date>today&&game.planned_one_way_km!=null?Number(game.planned_one_way_km)*2:null;const km=entered??(Number.isFinite(planned)&&planned>=0?Math.round(planned*100)/100:null),mileage=km===null?null:Math.round(km*0.3*100)/100,fee=expenseRate(game.expense_type||"coaching_gruppe");return{km,mileage,fee,total:km===null?null:Math.round((mileage+fee)*100)/100,complete:km!==null,type:game.expense_type||"coaching_gruppe"}}
+function rawGameCompensation(game,roundKm=false){
+ const entered=distance(game.kilometers_text),planned=game.match_date>today&&game.planned_one_way_km!=null?Number(game.planned_one_way_km)*2:null;
+ let km=entered??(Number.isFinite(planned)&&planned>=0?Math.round(planned*100)/100:null);
+ if(roundKm&&km!==null)km=Math.ceil(km);
+ const mileage=km===null?null:Math.round(km*0.3*100)/100,fee=expenseRate(game.expense_type||"coaching_gruppe");
+ return {km,mileage,fee,total:km===null?null:Math.round((mileage+fee)*100)/100,complete:km!==null,type:game.expense_type||"coaching_gruppe"};
+}
+function gameCompensation(game){
+ const rounded=rawGameCompensation(game,true),legacy=rawGameCompensation(game);
+ if(rounded.km===legacy.km||game.match_date>today)return rounded;
+ // Abgeschlossene, unveränderte Alt-Abrechnungen nicht rückwirkend neu berechnen.
+ const name=String(game.coach_name||"").trim().toLocaleLowerCase("de");
+ const named=game.coach_id?[]:coaches.filter(p=>displayName(p).toLocaleLowerCase("de")===name);
+ const id=game.coach_id||(named.length===1?named[0].id:null);
+ if(id==null)return rounded;
+ const key=String(game.game_key);
+ for(const record of reviewRecordsFor(id)){
+  const old=reviewEntries(record).find(row=>String(row[0])===key);
+  if(!old)continue;
+  if(["approved","paid"].includes(record.status)&&JSON.stringify(old)===JSON.stringify([key,legacy.km,legacy.mileage,legacy.fee,game.match_date]))return legacy;
+  break;
+ }
+ return rounded;
+}
 
 function effectiveRange(){
  const from=$("from").value||defaultFrom,to=$("to").value||berlinToday();
@@ -257,13 +281,13 @@ function summarize(p,from,to){
  const rows=matchingGames(p,from,to);
  const planned=games.filter(g=>g.observation_type!=="bezirk"&&!g.is_test&&g.match_date>today&&coachMatches(p,g))
   .sort((a,b)=>String(a.match_date).localeCompare(String(b.match_date))||String(a.kickoff||"").localeCompare(String(b.kickoff||"")));
- const sum=rows.reduce((s,g)=>s+(distance(g.kilometers_text)??0),0);
- const plannedSum=planned.reduce((s,g)=>s+(distance(g.kilometers_text)??0),0);
+ const sum=rows.reduce((s,g)=>s+(gameCompensation(g).km??0),0);
+ const plannedSum=planned.reduce((s,g)=>s+(gameCompensation(g).km??0),0);
  const unconfirmed=games.filter(g=>g.observation_type!=="bezirk"&&!g.is_test&&coachMatches(p,g)&&["voreingeteilt","eingeteilt"].includes(String(g.planning_status||"offen")));
  return{name:displayName(p),from,to,games:rows,plannedGames:planned,unconfirmedGames:unconfirmed,sum,plannedSum,
   totalGames:rows.length+planned.length,totalKm:sum+plannedSum,
   missing:rows.filter(g=>String(g.kilometers_text||"").trim()&&distance(g.kilometers_text)===null).length,
-  plannedMissing:planned.filter(g=>distance(g.kilometers_text)===null).length};
+  plannedMissing:planned.filter(g=>!gameCompensation(g).complete).length};
 }
 function reviewKey(id,from,to){return JSON.stringify([String(id),from,to])}
 function reviewEntries(record){
@@ -346,10 +370,11 @@ function mileageArithmetic(km100,mileageCents){
 }
 function parseReviewNumber(value){const raw=String(value??"").trim();if(!raw)return null;if(!/^\d+(?:[,.]\d{1,2})?$/.test(raw))return NaN;const n=Math.round(Number(raw.replace(",","."))*100);return Number.isSafeInteger(n)&&n<=100000000?n:NaN}
 function reviewSnapshot(item){return JSON.stringify(item.games.map(g=>{const m=gameCompensation(g);return [String(g.game_key),m.km,m.mileage,m.fee,g.match_date]}).sort((a,b)=>a[0].localeCompare(b[0])))}
+function sameReviewSnapshot(record,item){return JSON.stringify(reviewEntries(record).sort((a,b)=>String(a[0]).localeCompare(String(b[0]))))===reviewSnapshot(item)}
 function reviewState(item,record){
  if(!record)return ["Noch nicht eingegangen",""];
  const totals=compensationTotals(item).period;
- if(record.source_snapshot!==reviewSnapshot(item))return ["Sollwerte geändert – erneut prüfen","bad"];
+ if(!sameReviewSnapshot(record,item))return ["Sollwerte geändert – erneut prüfen","bad"];
  if(totals.missing)return ["Kilometer fehlen – Prüfung offen","bad"];
  const labels={checked:"Geprüft",approved:"Freigegeben",paid:"Ausbezahlt"};
  if(record.status==="approved")return ["Freigegeben","ok"];
@@ -387,7 +412,7 @@ function renderExpenseReview(item,id){
  el("h3","Abrechnungskontrolle",panel);
  if(expenseLoadError||!expenseOwner){el("p","Abrechnungskontrolle nicht verfügbar: "+(expenseLoadError||"Kein Administratorzugriff"),panel);return}
  const record=reviewRecord(id,item.from,item.to,item),totals=compensationTotals(item).period,expected=reviewCents(totals.total),snapshot=reviewSnapshot(item);
- const stale=!!record&&record.source_snapshot!==snapshot,locked=!!record&&record.status==="paid";
+ const stale=!!record&&!sameReviewSnapshot(record,item),locked=!!record&&record.status==="paid";
  const history=reviewHistory(id,item),mixed=!record&&history.length>0;
  if(record&&(record.period_from!==item.from||record.period_to!==item.to))el("p","Gespeicherte Abrechnung für dieselben Spiele – ursprünglicher Zeitraum: "+dateDE(record.period_from)+" bis "+dateDE(record.period_to)+". Der Anzeigefilter ändert den Prüfstatus nicht.",panel,"hint");
  if(mixed){
@@ -648,7 +673,9 @@ $("saved-review-range").addEventListener("change",()=>{const r=savedReviewRanges
 function updateCoachExportStatus(){
  const list=getBatchCoaches(),{from,to}=effectiveRange();
  $("export-coaches").disabled=from>to||!list.length;
-  $("export-billing").disabled=from>to||!list.some(p=>matchingGames(p,from,to).length)||!!expenseLoadError||!expenseOwner;
+  const billingDisabled=billingExportBusy||from>to||!list.some(p=>matchingGames(p,from,to).length)||!!expenseLoadError||!expenseOwner;
+  $("export-billing").disabled=billingDisabled;
+  $("export-billing-pdf").disabled=billingDisabled;
  $("copy-coach-emails").disabled=from>to||!list.length;
  $("coach-selection-count").textContent=list.length+" von "+coaches.length+" Coaches ausgewählt";
  $("coach-selection-hint").textContent=coachScope==="all"
@@ -720,62 +747,154 @@ $("export-coaches").addEventListener("click",exportBatchCoaches);
 
  // Abrechnung: nur tatsächlich im gewählten Zeitraum liegende Spiele; keine Planwerte.
  function billingReview(item){
-  if(!item.games.length)return {received:null,amount:null,checked:null,approved:"Nein",note:"Keine Einsätze im Zeitraum."};
+  if(!item.games.length)return {received:null,amount:null,checked:null,approved:null,note:"Keine Einsätze im Zeitraum."};
   const id=item.person.id,record=reviewRecord(id,item.from,item.to,item);
   if(record){
-   const current=record.source_snapshot===reviewSnapshot(item);
-   return {received:"Ja",amount:record.submitted_cents==null?null:Number(record.submitted_cents)/100,checked:current&&["checked","approved","paid"].includes(record.status)?"Ja":"Nein",approved:current&&["approved","paid"].includes(record.status)?"Ja":"Nein",note:current?"":"Sollwerte geändert – erneut prüfen."};
+   const current=sameReviewSnapshot(record,item);
+   return {received:"Ja",amount:record.submitted_cents==null?null:Number(record.submitted_cents)/100,checked:current&&["checked","approved","paid"].includes(record.status)?"Ja":"Nein",approved:current&&["approved","paid"].includes(record.status)? "Ja":null,note:current?"":"Sollwerte geändert – erneut prüfen."};
   }
   const matches=item.games.map(g=>gameReview(id,g));
-  if(!matches.some(Boolean))return {received:null,amount:null,checked:null,approved:"Nein",note:"Noch keine Abrechnung erfasst."};
+  if(!matches.some(Boolean))return {received:null,amount:null,checked:null,approved:null,note:"Noch keine Abrechnung erfasst."};
   const groups=new Map();
   for(let i=0;i<matches.length;i++){const m=matches[i];if(!m)continue;if(!groups.has(m.record))groups.set(m.record,new Set());groups.get(m.record).add(String(item.games[i].game_key));}
   const complete=matches.every(Boolean);
   const exactGroups=complete&&[...groups].every(([r,keys])=>{const entries=reviewEntries(r);return entries.length===keys.size&&entries.every(e=>keys.has(String(e[0])))&&r.submitted_cents!=null;});
   const amount=exactGroups?[...groups.keys()].reduce((s,r)=>s+Number(r.submitted_cents),0)/100:null;
-  return {received:complete?"Ja":"Nein",amount,checked:matches.every(m=>m?.unchanged&&["checked","approved","paid"].includes(m.record.status))?"Ja":"Nein",approved:matches.every(m=>m?.unchanged&&["approved","paid"].includes(m.record.status))?"Ja":"Nein",note:exactGroups?"Mehrere gespeicherte Abrechnungen für die enthaltenen Spiele.":"Abrechnung nur teilweise zugeordnet; Abrechnungsbetrag nicht automatisch übertragen, um Doppelzählung zu vermeiden."};
+  return {received:complete?"Ja":"Nein",amount,checked:matches.every(m=>m?.unchanged&&["checked","approved","paid"].includes(m.record.status))?"Ja":"Nein",approved:matches.every(m=>m?.unchanged&&["approved","paid"].includes(m.record.status))?"Ja":null,note:exactGroups?"Mehrere gespeicherte Abrechnungen für die enthaltenen Spiele.":"Abrechnung nur teilweise zugeordnet; Abrechnungsbetrag nicht automatisch übertragen, um Doppelzählung zu vermeiden."};
  }
- async function exportBilling(){
-  const {from,to}=effectiveRange(),status=$("coach-export-status"),button=$("export-billing");
-  if(from>to)return;
+ const billingHeaders=["Coach /\nBeobachter","Spiele\ngesamt","Kilometer\ngesamt","Kilometergeld\n(€)","Spesen\ngesamt (€)","Summe\ngesamt (€)","Abrechnung\nerhalten","Summe\nAbrechnung (€)","Abrechnung\ngeprüft","Freigegeben"];
+ const billingTitle="Coaching-Auswertung zur Abrechnung";
+ function billingData(items,from,to){
+  const round=n=>Math.round(n*100)/100;
+  const rows=items.map(item=>{
+   const e=compensationTotals(item).period,review=billingReview(item);
+   return {name:item.name,count:item.games.length,km:round(item.sum),mileage:e.mileage,fees:e.fees,total:e.total,missing:e.missing,...review};
+  });
+  const totals={name:"GESAMT",count:0,km:0,mileage:0,fees:0,total:0,amount:0,missing:0,amountCount:0};
+  for(const row of rows){
+   for(const k of ["count","km","mileage","fees","total","missing"])totals[k]+=row[k];
+   if(row.amount!=null){totals.amount+=row.amount;totals.amountCount++;}
+  }
+  for(const k of ["km","mileage","fees","total","amount"])totals[k]=round(totals[k]);
+  if(!totals.amountCount)totals.amount=null;
+  return {from,to,rows,totals};
+ }
+ function billingFilename(data,ext){return "Coaching_Auswertung_zur_Abrechnung_"+data.from+"_bis_"+data.to+"."+ext}
+ function downloadBilling(blob,name){
+  const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+ }
+ async function makeBillingExcel(data){
+  const {from,to,rows,totals}=data;
+  const ExcelJS=await loadExcelLibrary(),book=new ExcelJS.Workbook();book.creator="Coachingportal MSP";book.title=billingTitle;book.calcProperties.fullCalcOnLoad=true;
+  const sheet=book.addWorksheet("Abrechnung",{pageSetup:{paperSize:9,orientation:"landscape",fitToPage:true,fitToWidth:1,fitToHeight:0,printTitlesRow:"6:6"}});
+  sheet.columns=[25,8,12,14,12,15,13,16,13,13].map(width=>({width}));
+  sheet.mergeCells("A1:J1");sheet.getCell("A1").value=book.title;sheet.getCell("A1").font={size:16,bold:true,color:{argb:"FFFFFFFF"}};sheet.getCell("A1").fill={type:"pattern",pattern:"solid",fgColor:{argb:"FF142B46"}};sheet.getRow(1).height=30;
+  sheet.getCell("A3").value="Zeitraum";sheet.mergeCells("B3:J3");sheet.getCell("B3").value=dateDE(from)+" – "+dateDE(to);
+  sheet.getCell("A4").value="Auswahl";sheet.mergeCells("B4:J4");sheet.getCell("B4").value=rows.length+" Coaches mit Spielen im Zeitraum";
+  sheet.getCell("A5").value="Testspiele ausgeschlossen";sheet.getCell("B5").value="Ja";
+  const heading=sheet.getRow(6);heading.values=billingHeaders;heading.height=38;heading.eachCell(c=>{c.font={size:10,bold:true,color:{argb:"FFFFFFFF"}};c.fill={type:"pattern",pattern:"solid",fgColor:{argb:"FF142B46"}};c.alignment={wrapText:true,vertical:"middle",horizontal:"center"}});
+  sheet.getColumn(2).numFmt="0";sheet.getColumn(3).numFmt='0" km"';for(const c of [4,5,6,8])sheet.getColumn(c).numFmt='€ #,##0.00';
+  for(const [i,r] of rows.entries()){
+   const n=7+i,row=sheet.getRow(n);row.height=23;
+   row.values=[r.name,r.count,r.km,r.mileage,r.fees,{formula:"ROUND(D"+n+"+E"+n+",2)",result:r.total},r.received,r.amount,r.checked,r.approved];
+   if(!Number.isInteger(r.km))row.getCell(3).numFmt='0.00" km"';
+   if(r.missing){row.getCell(6).note=euroNote(r.missing);row.getCell(6).numFmt='€ #,##0.00" (teilw.)"';}
+   if(r.note)row.getCell(8).note=r.note;
+   for(const c of [7,9])row.getCell(c).dataValidation={type:"list",allowBlank:true,formulae:['"Ja,Nein"'],showErrorMessage:true,errorTitle:"Ungültige Eingabe",error:"Bitte Ja oder Nein wählen."};
+   row.getCell(10).dataValidation={type:"list",allowBlank:true,formulae:['"Ja"'],showErrorMessage:true,errorTitle:"Ungültige Eingabe",error:"Bitte Ja wählen oder das Feld leer lassen."};
+   row.getCell(8).dataValidation={type:"decimal",operator:"greaterThanOrEqual",allowBlank:true,formulae:[0],showErrorMessage:true,errorTitle:"Ungültiger Betrag",error:"Bitte einen Betrag ab 0 Euro eingeben."};
+   for(let c=1;c<=10;c++){const cell=row.getCell(c);cell.alignment={vertical:"middle",horizontal:c===1?"left":c===7||c===9||c===10?"center":"right"};if(i%2===1)cell.fill={type:"pattern",pattern:"solid",fgColor:{argb:"FFF1F5F9"}};if(c>=7)cell.font={color:{argb:"FF1D4ED8"}};}
+  }
+  const end=6+rows.length,total=sheet.getRow(end+1);total.getCell(1).value="GESAMT";
+  for(const [col,k] of [["B","count"],["C","km"],["D","mileage"],["E","fees"],["F","total"]])total.getCell(col).value={formula:"SUM("+col+"7:"+col+end+")",result:totals[k]};
+  if(!Number.isInteger(totals.km))total.getCell("C").numFmt='0.00" km"';
+  const hRange="H7:H"+end;total.getCell("H").value={formula:'IF(COUNT('+hRange+')=0,"",SUM('+hRange+'))',result:totals.amount??""};
+  if(totals.missing){total.getCell("F").note=euroNote(totals.missing);total.getCell("F").numFmt='€ #,##0.00" (teilw.)"';}
+  if(totals.amountCount<rows.length){total.getCell("H").note="Abrechnungsbeträge fehlen oder sind nicht eindeutig zuordenbar; Summe enthält nur erfasste Beträge.";total.getCell("H").numFmt='€ #,##0.00" (teilw.)"';}
+  for(let c=1;c<=10;c++){const cell=total.getCell(c);cell.font={bold:true,color:{argb:"FF142B46"}};cell.fill={type:"pattern",pattern:"solid",fgColor:{argb:"FFE8F0F8"}};cell.alignment={vertical:"middle",horizontal:c===1?"left":"right"};}
+  total.height=24;
+  sheet.views=[{state:"frozen",ySplit:6}];sheet.autoFilter={from:"A6",to:"J"+end};
+  const bytes=await book.xlsx.writeBuffer();
+  return new Blob([bytes],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
+ }
+ // Eigenständige PDF-Erzeugung: keine Druckdialoge, keine externen PDF-Dienste.
+ // PDF-Texte in WinAnsi; seltene Unicode-Zeichen werden als scharfes Schriftbild eingebettet.
+ function makeBillingPdf(data){
+  const W=841.89,H=595.28,left=22,widths=[138,53,79,79,73,87,73,84,71,61],width=widths.reduce((a,b)=>a+b,0);
+  const pages=[],images=[],objects=[null,null,null,"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>","<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>"];
+  const measure=document.createElement("canvas").getContext("2d");
+  const extra="€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ",codes=[128,130,131,132,133,134,135,136,137,138,139,140,142,145,146,147,148,149,150,151,152,153,154,155,156,158,159];
+  const hex=s=>{let result="";for(const ch of s){const n=ch.codePointAt(0),idx=extra.indexOf(ch),b=n>=32&&n<=126||n>=160&&n<=255?n:idx>=0?codes[idx]:null;if(b===null)return null;result+=b.toString(16).padStart(2,"0")}return result};
+  const fmt=n=>Number(n.toFixed(2)),rgb=arr=>arr.map(x=>fmt(x/255)).join(" ");
+  const navy=[20,43,70],pale=[232,240,248],stripe=[241,245,249],white=[255,255,255],blue=[29,78,216],gray=[100,116,139],line=[218,226,235];
+  let page,y;
+  const rect=(x,top,w,h,color)=>page.commands.push(rgb(color)+" rg "+[x,H-top-h,w,h].map(fmt).join(" ")+" re f");
+  const rule=(x,top,w)=>page.commands.push(rgb(line)+" RG 0.4 w "+fmt(x)+" "+fmt(H-top)+" m "+fmt(x+w)+" "+fmt(H-top)+" l S");
+  function label(value,x,top,w,h,{size=9,bold=false,align="left",color=navy,bg=white}={}){
+   const lines=String(value??"").split("\n");
+   for(const [i,t] of lines.entries()){
+    if(!t)continue;
+    let fs=size;measure.font=(bold?"bold ":"")+fs+"px Arial";let tw=measure.measureText(t).width;
+    if(tw>w-8){fs=Math.max(4,fs*(w-8)/tw);measure.font=(bold?"bold ":"")+fs+"px Arial";tw=measure.measureText(t).width;}
+    const px=align==="center"?x+(w-tw)/2:align==="right"?x+w-4-tw:x+4;
+    const baseline=top+(h-lines.length*(size+2))/2+(i+1)*(size+2)-2;
+    const encoded=hex(t);
+    if(encoded!==null){page.commands.push(rgb(color)+" rg BT /F"+(bold?2:1)+" "+fmt(fs)+" Tf 1 0 0 1 "+fmt(px)+" "+fmt(H-baseline)+" Tm <"+encoded+"> Tj ET");continue;}
+    const c=document.createElement("canvas"),scale=4,iw=Math.ceil(tw+4),ih=Math.ceil(fs*1.6);c.width=iw*scale;c.height=ih*scale;const ctx=c.getContext("2d");ctx.scale(scale,scale);ctx.fillStyle="rgb("+bg.join(",")+")";ctx.fillRect(0,0,iw,ih);ctx.font=(bold?"bold ":"")+fs+"px Arial";ctx.fillStyle="rgb("+color.join(",")+")";ctx.textBaseline="alphabetic";ctx.fillText(t,1,fs+1);
+    const bytes=atob(c.toDataURL("image/jpeg",0.96).split(",")[1]);let jpg="";for(let j=0;j<bytes.length;j++)jpg+=bytes.charCodeAt(j).toString(16).padStart(2,"0");
+    const id=images.length+1;images.push({id,w:c.width,h:c.height,jpg:jpg+">"});page.imageIds.push(id);
+    page.commands.push("q "+[iw,0,0,ih,px-1,H-baseline+fs+1-ih].map(fmt).join(" ")+" cm /Im"+id+" Do Q");
+   }
+  }
+  function begin(){
+   page={commands:[],imageIds:[]};pages.push(page);y=22;
+   rect(left,y,width,29,navy);label(billingTitle,left,y,width,29,{size:16,bold:true,color:white,bg:navy});y+=37;
+   label("Zeitraum: "+dateDE(data.from)+" – "+dateDE(data.to),left,y,width,15,{size:10,bold:true});y+=17;
+   label("Auswahl: "+data.rows.length+" Coaches mit Spielen im Zeitraum",left,y,width,14,{size:9});
+   label("Testspiele ausgeschlossen: Ja",left,y,width,14,{size:9,align:"right"});y+=20;
+   rect(left,y,width,35,navy);let x=left;
+   for(const [i,head] of billingHeaders.entries()){label(head,x,y,widths[i],35,{size:9,bold:true,align:"center",color:white,bg:navy});x+=widths[i];}
+   y+=35;
+  }
+  const km=n=>n.toLocaleString("de-DE",{maximumFractionDigits:2})+" km",eur=n=>n==null?"":money(n);
+  function draw(row,i,total=false){
+   const bg=total?pale:i%2?stripe:white,h=total?25:22,amountPartial=total&&row.amountCount<data.rows.length;
+   const values=[row.name,row.count,km(row.km),eur(row.mileage),eur(row.fees),eur(row.total)+(row.missing?" (teilw.)":""),row.received??"",eur(row.amount)+(amountPartial&&row.amount!=null?" (teilw.)":""),row.checked??"",row.approved??""];
+   rect(left,y,width,h,bg);let x=left;
+   for(let j=0;j<values.length;j++){label(values[j],x,y,widths[j],h,{size:9,bold:total,align:j===0?"left":[6,8,9].includes(j)?"center":"right",color:!total&&[6,7,8,9].includes(j)?blue:navy,bg});x+=widths[j];}
+   rule(left,y+h,width);y+=h;
+  }
+  begin();
+  for(const [i,row] of data.rows.entries()){if(y+22+25>H-34)begin();draw(row,i);}
+  if(y+25>H-34)begin();draw(data.totals,0,true);
+  for(const [i,p] of pages.entries()){page=p;label("Coachingportal MSP",left,H-25,width,12,{size:8,color:gray});label("Seite "+(i+1)+" / "+pages.length,left,H-25,width,12,{size:8,color:gray,align:"right"});}
+  const add=obj=>{objects.push(obj);return objects.length-1},stream=(dict,body)=>"<< "+dict+" /Length "+body.length+" >>\nstream\n"+body+"\nendstream";
+  const imageObjects=new Map();for(const img of images){imageObjects.set(img.id,add(stream("/Type /XObject /Subtype /Image /Width "+img.w+" /Height "+img.h+" /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter [/ASCIIHexDecode /DCTDecode]",img.jpg)));}
+  const kids=[];
+  for(const p of pages){
+   const body=add(stream("",p.commands.join("\n"))),xobjects=p.imageIds.map(id=>"/Im"+id+" "+imageObjects.get(id)+" 0 R").join(" ");
+   kids.push(add("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 "+W+" "+H+"] /Resources << /Font << /F1 3 0 R /F2 4 0 R >>"+(xobjects?" /XObject << "+xobjects+" >>":"")+" >> /Contents "+body+" 0 R >>"));
+  }
+  objects[1]="<< /Type /Catalog /Pages 2 0 R >>";objects[2]="<< /Type /Pages /Kids ["+kids.map(id=>id+" 0 R").join(" ")+"] /Count "+kids.length+" >>";
+  let pdf="%PDF-1.4\n",offsets=[0];for(let i=1;i<objects.length;i++){offsets.push(pdf.length);pdf+=i+" 0 obj\n"+objects[i]+"\nendobj\n";}
+  const xref=pdf.length;pdf+="xref\n0 "+objects.length+"\n0000000000 65535 f \n"+offsets.slice(1).map(n=>String(n).padStart(10,"0")+" 00000 n \n").join("")+"trailer\n<< /Size "+objects.length+" /Root 1 0 R >>\nstartxref\n"+xref+"\n%%EOF\n";
+  return new Blob([pdf],{type:"application/pdf"});
+ }
+ async function exportBilling(format="xlsx"){
+  const {from,to}=effectiveRange(),status=$("coach-export-status"),button=$(format==="pdf"?"export-billing-pdf":"export-billing");
+  if(from>to||billingExportBusy)return;
   if(expenseLoadError||!expenseOwner){status.textContent="Abrechnungsdaten nicht verfügbar. Bitte Seite neu laden.";return}
   const items=coachRows(getBatchCoaches(),from,to).filter(item=>item.games.length).sort(compareCoachFirst);
   if(!items.length){status.textContent="Keine abrechenbaren Spiele in der Auswahl.";return}
-  button.disabled=true;const label=button.textContent;button.textContent="Excel wird erstellt …";
+  const label=button.textContent;billingExportBusy=true;updateCoachExportStatus();button.textContent=(format==="pdf"?"PDF":"Excel")+" wird erstellt …";
   try{
-   const ExcelJS=await loadExcelLibrary(),book=new ExcelJS.Workbook();book.creator="Coachingportal MSP";book.title="Coaching-Auswertung zur Abrechnung";book.calcProperties.fullCalcOnLoad=true;
-   const sheet=book.addWorksheet("Abrechnung",{pageSetup:{paperSize:9,orientation:"landscape",fitToPage:true,fitToWidth:1,fitToHeight:1}});
-   sheet.columns=[27,10,13,15,12,12,15,15,15,15].map(width=>({width}));
-   sheet.mergeCells("A1:J1");sheet.getCell("A1").value=book.title;sheet.getCell("A1").font={size:16,bold:true,color:{argb:"FFFFFFFF"}};sheet.getCell("A1").fill={type:"pattern",pattern:"solid",fgColor:{argb:"FF142B46"}};sheet.getRow(1).height=30;
-   sheet.getCell("A3").value="Zeitraum";sheet.mergeCells("B3:J3");sheet.getCell("B3").value=dateDE(from)+" – "+dateDE(to);
-   sheet.getCell("A4").value="Auswahl";sheet.mergeCells("B4:J4");sheet.getCell("B4").value=items.length+" Coaches mit Spielen im Zeitraum";
-   sheet.getCell("A5").value="Testspiele ausgeschlossen";sheet.getCell("B5").value="Ja";
-   sheet.mergeCells("A6:J6");sheet.getCell("A6").value="Ohne zukünftige Planwerte. Fehlende Kilometer: Sollbetrag unvollständig. G–J können in Excel geändert werden; keine Rückspeicherung ins Portal.";sheet.getCell("A6").alignment={wrapText:true,vertical:"middle"};sheet.getRow(6).height=30;
-   const headers=["Coach /\nBeobachter","Spiele\ngesamt","Kilometer\ngesamt","Kilometergeld\n(€)","Spesen\ngesamt (€)","Summe\ngesamt (€)","Abrechnung\nerhalten","Summe\nAbrechnung (€)","Abrechnung\ngeprüft","Freigegeben"];
-   const heading=sheet.getRow(7);heading.values=headers;heading.height=38;heading.eachCell(c=>{c.font={size:10,bold:true,color:{argb:"FFFFFFFF"}};c.fill={type:"pattern",pattern:"solid",fgColor:{argb:"FF142B46"}};c.alignment={wrapText:true,vertical:"middle",horizontal:"center"}});
-   const totals=[0,0,0,0,0,0];let missing=0,amountCount=0;
-   for(const [i,item] of items.entries()){
-    const n=8+i,e=compensationTotals(item).period,review=billingReview(item),row=sheet.getRow(n);
-    const km=Math.round(item.sum*100)/100;
-    row.values=[item.name,item.games.length,km,e.mileage,e.fees,{formula:"ROUND(D"+n+"+E"+n+",2)",result:e.total},review.received,review.amount,review.checked,review.approved];
-    [item.games.length,km,e.mileage,e.fees,e.total,review.amount??0].forEach((v,j)=>totals[j]+=v);
-    if(review.amount!=null)amountCount++;
-    if(e.missing){missing+=e.missing;row.getCell(6).note=euroNote(e.missing);}
-    if(review.note)row.getCell(8).note=review.note;
-    for(const c of [7,9,10])row.getCell(c).dataValidation={type:"list",allowBlank:true,formulae:['"Ja,Nein"'],showErrorMessage:true,errorTitle:"Ungültige Eingabe",error:"Bitte Ja oder Nein wählen."};
-    row.getCell(8).dataValidation={type:"decimal",operator:"greaterThanOrEqual",allowBlank:true,formulae:[0],showErrorMessage:true,errorTitle:"Ungültiger Betrag",error:"Bitte einen Betrag ab 0 Euro eingeben."};
-    for(let c=1;c<=10;c++){const cell=row.getCell(c);cell.alignment={vertical:"middle",horizontal:c===1?"left":c===7||c===9||c===10?"center":"right"};if(i%2===1)cell.fill={type:"pattern",pattern:"solid",fgColor:{argb:"FFF1F5F9"}};if(c>=7)cell.font={color:{argb:"FF1D4ED8"}};}
-   }
-   const end=7+items.length,total=sheet.getRow(end+1);total.getCell(1).value="GESAMT";
-   for(const [i,col] of ["B","C","D","E","F","H"].entries())total.getCell(col).value={formula:"SUM("+col+"8:"+col+end+")",result:Math.round(totals[i]*100)/100};
-   total.eachCell(c=>{c.font={bold:true,color:{argb:"FF142B46"}};c.fill={type:"pattern",pattern:"solid",fgColor:{argb:"FFE8F0F8"}};});total.height=24;
-   sheet.getColumn(2).numFmt="0";sheet.getColumn(3).numFmt='0.00" km"';for(const c of [4,5,6,8])sheet.getColumn(c).numFmt='€ #,##0.00';
-   const last=end+2;sheet.mergeCells("A"+last+":J"+last);sheet.getCell("A"+last).value=(missing?euroNote(missing)+" ":"")+(amountCount<items.length?"Abrechnungsbeträge fehlen oder sind nicht eindeutig zuordenbar; Summe enthält nur erfasste Beträge.":"");sheet.getCell("A"+last).alignment={wrapText:true};sheet.getRow(last).height=28;
-   sheet.views=[{state:"frozen",ySplit:7}];sheet.autoFilter={from:"A7",to:"J"+end};
-   const bytes=await book.xlsx.writeBuffer(),blob=new Blob([bytes],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="Coaching_Auswertung_zur_Abrechnung_"+from+"_bis_"+to+".xlsx";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);status.textContent="Abrechnungs-Excel erstellt.";
-  }catch(error){status.textContent="Abrechnungsexport fehlgeschlagen: "+error.message}finally{button.textContent=label;updateCoachExportStatus()}
+   const data=billingData(items,from,to),blob=format==="pdf"?makeBillingPdf(data):await makeBillingExcel(data);
+   downloadBilling(blob,billingFilename(data,format));status.textContent="Abrechnungs-"+(format==="pdf"?"PDF":"Excel")+" erstellt.";
+  }catch(error){status.textContent="Abrechnungsexport fehlgeschlagen: "+error.message}
+  finally{billingExportBusy=false;button.textContent=label;updateCoachExportStatus()}
  }
- $("export-billing").addEventListener("click",exportBilling);
+ $("export-billing").addEventListener("click",()=>exportBilling("xlsx"));
+ $("export-billing-pdf").addEventListener("click",()=>exportBilling("pdf"));
 
 
 function coachEmail(person){
