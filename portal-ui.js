@@ -274,6 +274,7 @@ if(nav){
  };
  for(const [href,label] of [["/","Startseite"],["/spiele-anlegen.html","Spiele anlegen"],["/spiele.html","Spiele"],["/coachingplanung.html","Coachingplanung"],["/auswertung.html","Auswertung"],["/beobachtungsbogen-erfassen.html","Beobachtungsbogen erfassen"],["/beobachtungsboegen.html","Beobachtungsbögen"],["/coach-beobachter.html","Coach-Beobachter"]])ensureMainLink(href,label,"/spiele.html");
  ensureMainLink("/paten.html","Paten","/coach-beobachter.html");
+ ensureMainLink("/einsatzstatistik.html","Einsatzstatistik","/auswertung.html");
  ensureMainLink("/pdf-auswerten.html","PDF auswerten","/auswertung.html");
  ensureMainLink("/sammelauswertung.html","Sammelauswertung","/pdf-auswerten.html");
  ensureMainLink("/verwaltung.html","Schiedsrichterverwaltung","/beobachtungsboegen.html");
@@ -371,4 +372,5 @@ document.head.append(mobileTables);
 const markMobileTables=()=>{for(const table of document.querySelectorAll("table")){if(table.dataset.mobileCards==="off"||table.classList.contains("ref-list")||table.classList.contains("coach-list")||table.id==="overview")continue;const headers=[...table.querySelectorAll("thead th")].map(th=>th.textContent.trim());if(!headers.length)continue;table.dataset.mobileCards="";for(const tr of table.querySelectorAll("tbody tr")){[...tr.children].forEach((td,i)=>{if(td.tagName==="TD"&&!td.hasAttribute("data-mobile-label"))td.setAttribute("data-mobile-label",headers[i]||"Details")})}}};
 markMobileTables();
 new MutationObserver(()=>{if(!document.hidden)markMobileTables()}).observe(document.body,{childList:true,subtree:true});
+
 
