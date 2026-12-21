@@ -9,6 +9,7 @@ const list=(id,lines)=>{$(id).replaceChildren(...lines.map(line=>{const el=docum
 const render=()=>{
  const games=pending?pending.games:stored;
  const f=$("status-filter").value,from=$("from").value,to=$("to").value;
+ if(!pending)try{localStorage.setItem("dfbnet-period:"+user.id,JSON.stringify({from,to}));}catch{}
  const pass=g=>(!from||g.game_date>=from)&&(!to||g.game_date<=to)&&(f==="all"||(f==="completed"&&completed(g))||(f==="planned"&&g.game_status.toLowerCase().includes("geplant"))||(f==="cancelled"&&g.game_status.toLowerCase().includes("ausgefallen")));
  const rows=summarize(games,people,pass).sort((a,b)=>a.kind.localeCompare(b.kind)||String(a.last||name(a)).localeCompare(String(b.last||name(b)),"de"));
  text("results-title",pending?"Importvorschau – nur hochgeladene Datei":"Gespeicherte Auswertung");
@@ -31,7 +32,7 @@ async function loadXlsx(){
  return globalThis.XLSX;
 }
 try{
- ({user}=await requireAdmin());[people,stored]=await Promise.all([readPeople(user.id),readGames(user.id)]);$("app").hidden=false;$("access").hidden=true;render();
+ ({user}=await requireAdmin());[people,stored]=await Promise.all([readPeople(user.id),readGames(user.id)]);$("app").hidden=false;$("access").hidden=true;try{const p=JSON.parse(localStorage.getItem("dfbnet-period:"+user.id)||"{}");$("from").value=p.from||"";$("to").value=p.to||"";}catch{}render();
  $("file").onchange=()=>{reset();text("status","");lock(false)};
  for(const id of ["status-filter","from","to"])$(id).onchange=render;
  $("preview").onclick=async()=>{if(busy)return;reset();lock(true);text("status","Excel-Datei wird lokal gelesen …");try{
