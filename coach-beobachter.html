@@ -162,7 +162,7 @@ if(!user){
         let birthday="–",age="–";
         if(r.birth){const date=new Date(r.birth);if(!Number.isNaN(date.getTime())){birthday=new Intl.DateTimeFormat("de-DE",{day:"2-digit",month:"2-digit",year:"numeric",timeZone:"UTC"}).format(date);const now=new Date();const y=now.getFullYear(),m=now.getMonth(),d=now.getDate();age=String(y-date.getUTCFullYear()-(m<date.getUTCMonth()||(m===date.getUTCMonth()&&d<date.getUTCDate())?1:0))+" Jahre";}else birthday=String(r.birth);}
         addInfo(personal,"Geburtstag",birthday);addInfo(personal,"Alter",age);info.append(personal);
-        const grades=document.createElement("section");grades.className="ref-info-group";const gradeHeading=document.createElement("h3");gradeHeading.textContent="Einsatzbereich";grades.append(gradeHeading);addInfo(grades,"Qualifikation",r.qualification);addInfo(grades,"Spielklassen",r.leagues);info.append(grades);
+        const grades=document.createElement("section");grades.className="ref-info-group";const gradeHeading=document.createElement("h3");gradeHeading.textContent="Einsatzbereich";grades.append(gradeHeading);addInfo(grades,"Qualifikation",r.qualification);addInfo(grades,"Spielklasse",r.leagues);info.append(grades);
         const gamesSection=document.createElement("section");gamesSection.className="ref-games-section";const gamesHeading=document.createElement("h3");gamesHeading.textContent="Spiele";gamesSection.append(gamesHeading);
         const counts=document.createElement("div");counts.className="ref-game-counts";
         const played=observationCounts.get(String(r.id))||0,planned=plannedCounts.get(String(r.id))||0;
